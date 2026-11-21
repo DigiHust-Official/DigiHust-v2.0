@@ -4,6 +4,17 @@ import path from 'path';
 import { verifyMailboxSmtp } from './server/emailVerifier.js';
 import { sendWhatsAppNotification } from './server/whatsappNotifier.js';
 
+// Dev-only CORS: allow localhost / loopback origins only (any port).
+const LOCAL_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
+
+function setLocalCors(req, res) {
+  const origin = req.headers.origin;
+  if (origin && LOCAL_ORIGIN_RE.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+  res.setHeader('Vary', 'Origin');
+}
+
 function serverApiPlugin() {
   return {
     name: 'server-api-middleware',
@@ -14,7 +25,7 @@ function serverApiPlugin() {
             const url = new URL(req.url, 'http://localhost:3000');
             const email = url.searchParams.get('email');
             res.setHeader('Content-Type', 'application/json');
-            res.setHeader('Access-Control-Allow-Origin', '*');
+            setLocalCors(req, res);
 
             if (!email) {
               res.statusCode = 400;
@@ -31,7 +42,7 @@ function serverApiPlugin() {
           }
         } else if (req.url && req.url.startsWith('/api/send-whatsapp')) {
           res.setHeader('Content-Type', 'application/json');
-          res.setHeader('Access-Control-Allow-Origin', '*');
+          setLocalCors(req, res);
           res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
           res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -86,6 +97,7 @@ export default defineConfig({
   server: {
     port: 3000,
     open: false,
+    cors: { origin: LOCAL_ORIGIN_RE },
   },
   build: {
     sourcemap: false, // S12: No .map files in production
