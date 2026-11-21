@@ -10,6 +10,7 @@ import { useApp } from '../../context/AppContext';
 import { Lead, GroupId, PipelineStage } from '../../types';
 import { notificationService } from '../../lib/notificationService';
 import { dbService } from '../../lib/dbService';
+import { safeUrl } from '../../lib/safeUrl';
 
 export const InboundLeadsManager: React.FC = () => {
   const { 
@@ -773,16 +774,23 @@ export const InboundLeadsManager: React.FC = () => {
                   <div className="p-3 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)]">
                     <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider block mb-0.5">Attachment</span>
                     {attachmentUrl ? (
-                      <a
-                        href={attachmentUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-extrabold text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 truncate"
-                      >
-                        <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{attachmentName}</span>
-                        <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                      </a>
+                      safeUrl(attachmentUrl) ? (
+                        <a
+                          href={safeUrl(attachmentUrl)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-extrabold text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 truncate"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{attachmentName}</span>
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="font-extrabold text-xs text-[var(--text-muted)] flex items-center gap-1 truncate">
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{attachmentName}</span>
+                        </span>
+                      )
                     ) : (
                       <span className="text-xs text-[var(--text-muted)] font-medium">None Attached</span>
                     )}

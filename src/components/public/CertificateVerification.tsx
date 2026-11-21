@@ -15,6 +15,7 @@ import {
   stampCustomPdfTemplate, 
   downloadPdfFile 
 } from '../../lib/pdfTemplateEngine';
+import { safeUrl } from '../../lib/safeUrl';
 
 export const CertificateVerification: React.FC = () => {
   const { certId } = useParams<{ certId: string }>();
@@ -145,15 +146,21 @@ export const CertificateVerification: React.FC = () => {
 
             {/* Google Drive Official Document Link */}
             {certificate.driveUrl && (
-              <a
-                href={certificate.driveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open in Google Drive</span>
-              </a>
+              safeUrl(certificate.driveUrl) ? (
+                <a
+                  href={safeUrl(certificate.driveUrl)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-all shadow-md cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open in Google Drive</span>
+                </a>
+              ) : (
+                <span className="flex items-center px-4 py-2 rounded-xl text-[var(--text-muted)] text-xs font-bold">
+                  Open in Google Drive
+                </span>
+              )
             )}
 
             {/* LinkedIn Share */}
