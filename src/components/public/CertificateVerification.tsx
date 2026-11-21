@@ -24,7 +24,8 @@ export const CertificateVerification: React.FC = () => {
   const [viewMode, setViewMode] = useState<'letterhead' | 'registry'>('letterhead');
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const certificate = certificates.find(c => c.id === certId) || certificates[0];
+  // Exact ID match only — never fall back to another record for an unknown ID.
+  const certificate = certId ? certificates.find(c => c.id === certId) : undefined;
   const isValid = certificate?.status === 'valid';
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://digihust.com';
