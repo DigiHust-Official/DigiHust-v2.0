@@ -51,6 +51,8 @@ export interface User {
   title: string;
   specialties: string[];
   bio?: string;
+  shortInfo?: string; // one-line summary shown on public team cards (max 90 chars)
+  portfolioUrl?: string; // https:// link to the member's portfolio
   hourlyRate?: number;
   completedProjectsCount: number;
   totalEarnings: number;
@@ -533,6 +535,7 @@ export interface CareerJob {
   title: string;
   department: string;
   location: string;
+  applyUrl?: string; // Google Form (or any https) link for this position
 }
 
 export interface SiteCareersContent {
@@ -560,10 +563,10 @@ export interface SiteContent {
   careers?: SiteCareersContent;
   // Pinned member IDs in exact order  stored in cloud for cross-device sync
   pinnedMemberIds?: string[];
-  // WhatsApp Notification Gateway Configuration
-  whatsappWebhookUrl?: string;
-  callmebotApiKey?: string;
   workProjects?: WorkProject[];
+  // Which list feeds the home page Work section and /portfolio.
+  // 'work' once the admin imports home-page projects into the Work tab; unset = legacy caseStudies.
+  workSource?: 'legacy' | 'work';
 }
 
 // ── SECURITY & PERMISSION AUDIT LOG TYPES ────────────────────────────────────
