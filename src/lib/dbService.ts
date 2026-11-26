@@ -2,6 +2,14 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
 import { notificationService } from './notificationService';
 
+// LOGIC-003: user-facing message for a failed public lead/newsletter insert.
+function leadInsertErrorMessage(error: { code?: string }): string {
+  if (error.code === '23505') {
+    return 'We have already received this submission. Thank you!';
+  }
+  return 'We could not save your request. Please try again.';
+}
+
 export const dbService = {
   // ── 1. Fetch All Initial Application State ──
   async fetchInitialData() {
@@ -272,8 +280,9 @@ export const dbService = {
   },
 
   // ── 3. Leads CRUD ──
-  async insertLead(lead: Lead) {
-    if (!isSupabaseConfigured || !supabase) return;
+  // LOGIC-003: public lead writes are insert-only; ids are new by construction.
+  async insertLead(lead: Lead): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
       const payload: Record<string, any> = {
         id: lead.id,
@@ -295,19 +304,27 @@ export const dbService = {
         payload.client_phone = phoneVal;
       }
 
-      let { error } = await supabase.from('leads').upsert(payload);
+      let { error } = await supabase.from('leads').insert(payload);
       // Fallback if client_phone column doesn't exist in Supabase table schema
       if (error && error.message?.includes('client_phone')) {
         delete payload.client_phone;
         payload.phone = phoneVal;
-        const retry1 = await supabase.from('leads').upsert(payload);
+        const retry1 = await supabase.from('leads').insert(payload);
+        error = retry1.error;
         if (retry1.error && retry1.error.message?.includes('phone')) {
           delete payload.phone;
-          await supabase.from('leads').upsert(payload);
+          const retry2 = await supabase.from('leads').insert(payload);
+          error = retry2.error;
         }
       }
+      if (error) {
+        console.error('Failed to insert lead to Supabase:', error.message);
+        return { success: false, error: leadInsertErrorMessage(error) };
+      }
+      return { success: true };
     } catch (err) {
       console.error('Failed to insert lead to Supabase:', err);
+      return { success: false, error: 'We could not send your request. Please try again.' };
     }
   },
 
@@ -826,12 +843,15 @@ export const dbService = {
           created_at: timestamp
         };
 
-        const { error: leadErr } = await supabase.from('leads').upsert(leadPayload);
+        // LOGIC-003: insert-only
+        const { error: leadErr } = await supabase.from('leads').insert(leadPayload);
         if (leadErr) {
           console.warn('Supabase lead record note:', leadErr.message);
+          return { success: false, error: leadInsertErrorMessage(leadErr) };
         }
       } catch (err) {
         console.warn('Supabase lead sync note:', err);
+        return { success: false, error: 'Failed to subscribe. Please try again.' };
       }
 
       // 3. Attempt inserting into dedicated newsletter_subscribers table if created

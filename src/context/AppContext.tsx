@@ -60,7 +60,7 @@ interface AppContextType {
   setDelegatedPermissions: (targetUserId: string, permissions: string[]) => { success: boolean; error?: string };
 
   // Pipeline & Project Actions
-  submitLead: (leadData: Omit<Lead, 'id' | 'createdAt' | 'status' | 'submittedByUserId' | 'submittedByUserName'>) => void;
+  submitLead: (leadData: Omit<Lead, 'id' | 'createdAt' | 'status' | 'submittedByUserId' | 'submittedByUserName'>) => Promise<{ success: boolean; error?: string }>;
   updateLeadStatus: (leadId: string, newStatus: PipelineStage) => void;
   deleteLead: (leadId: string) => void;
   reviewLeadToProject: (
@@ -983,7 +983,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString()
     };
     setLeads(prev => [newLead, ...prev]);
-    dbService.insertLead(newLead);
+    return dbService.insertLead(newLead);
   };
 
   const updateLeadStatus = (leadId: string, newStatus: PipelineStage) => {
