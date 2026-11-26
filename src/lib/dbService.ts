@@ -2,6 +2,16 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
 import { notificationService } from './notificationService';
 import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
+import {
+  FALLBACK_OWNER_USER_ID,
+  FALLBACK_LEADER_USER_ID,
+  FALLBACK_MEMBER_USER_ID,
+  FALLBACK_MEMBER_ID,
+  FALLBACK_AUTHOR_NAME,
+  FALLBACK_AUTHOR_ROLE,
+  CERTIFICATE_DEFAULTS,
+  DB_LEAD_STATUS_NEW
+} from '../config/constants';
 
 // LOGIC-003: user-facing message for a failed public lead/newsletter insert.
 function leadInsertErrorMessage(error: { code?: string }): string {
@@ -33,7 +43,7 @@ function userToDbRow(user: User): Record<string, any> {
     short_info: user.shortInfo || null,
     portfolio_url: user.portfolioUrl || null,
     phone: user.phone || '',
-    member_id: user.memberId || 'DGH2600167',
+    member_id: user.memberId || FALLBACK_MEMBER_ID,
     password_hash: user.passwordHash || '',
     is_first_login: user.forcePasswordChange || false,
     custom_permissions: permsWithFlags,
@@ -526,7 +536,7 @@ export const dbService = {
         project_id: assignment.projectId || assignment.id,
         title: assignment.sanitizedBrief?.title || 'Assignment Sprint',
         description: assignment.sanitizedBrief?.scope || '',
-        assigned_to_user_id: assignment.assignedLeaderId || assignment.assignedMemberIds?.[0] || 'usr-ceo-1',
+        assigned_to_user_id: assignment.assignedLeaderId || assignment.assignedMemberIds?.[0] || FALLBACK_OWNER_USER_ID,
         status: assignment.status,
         deadline: assignment.sanitizedBrief?.deadline || new Date().toISOString().split('T')[0],
         payout_amount: assignment.totalBudget || 0,
@@ -599,12 +609,12 @@ export const dbService = {
         evaluation_criteria: cert.evaluationCriteria || [],
         intro_paragraph: cert.introParagraph,
         closing_paragraph: cert.closingParagraph,
-        signatory_name: cert.signatoryName || 'Mahad Abbas',
-        signatory_title: cert.signatoryTitle || 'Founder & CEO',
-        watermark_text: cert.watermarkText || 'DigiHust',
-        contact_email: cert.contactEmail || 'contact@digihust.com',
-        contact_phone: cert.contactPhone || '+92 300 1234567',
-        contact_address: cert.contactAddress || 'Islamabad / Global Remote Operations',
+        signatory_name: cert.signatoryName || CERTIFICATE_DEFAULTS.signatoryName,
+        signatory_title: cert.signatoryTitle || CERTIFICATE_DEFAULTS.signatoryTitle,
+        watermark_text: cert.watermarkText || CERTIFICATE_DEFAULTS.watermarkText,
+        contact_email: cert.contactEmail || CERTIFICATE_DEFAULTS.contactEmail,
+        contact_phone: cert.contactPhone || CERTIFICATE_DEFAULTS.contactPhone,
+        contact_address: cert.contactAddress || CERTIFICATE_DEFAULTS.contactAddress,
         pdf_config: mergedPdfConfig,
         created_at: cert.issuedDate ? new Date(cert.issuedDate).toISOString() : new Date().toISOString()
       });
@@ -633,9 +643,9 @@ export const dbService = {
         content: announcement.content || announcement.body || '',
         scope: announcement.scope || 'global',
         group_id: announcement.groupId || null,
-        author_id: announcement.postedBy || 'usr-ceo-1',
-        author_name: announcement.postedByName || 'Mahad Abbas',
-        author_role: announcement.postedByRole || 'ceo',
+        author_id: announcement.postedBy || FALLBACK_OWNER_USER_ID,
+        author_name: announcement.postedByName || FALLBACK_AUTHOR_NAME,
+        author_role: announcement.postedByRole || FALLBACK_AUTHOR_ROLE,
         is_pinned: false,
         priority: 'normal',
         created_at: announcement.postedAt || new Date().toISOString(),
@@ -968,7 +978,7 @@ export const dbService = {
           budget_range: 'Newsletter',
           timeline: 'Ongoing',
           referral_source: 'Website Footer Newsletter',
-          status: 'new',
+          status: DB_LEAD_STATUS_NEW,
           created_at: timestamp,
           assigned_to: PUBLIC_LEAD_ASSIGNED_TO
         };
@@ -1135,7 +1145,7 @@ function mapLeadFromDb(row: any): Lead {
     brief: row.scope_description || '',
     budgetEstimate: Number(row.budget_range?.replace(/[^0-9.]/g, '') || 500),
     suggestedGroupId: (row.target_group_id as GroupId) || 'tech',
-    status: (row.status === 'new' ? 'new_lead' : row.status) as PipelineStage,
+    status: (row.status === DB_LEAD_STATUS_NEW ? 'new_lead' : row.status) as PipelineStage,
     createdAt: row.created_at || new Date().toISOString()
   };
 }
@@ -1151,7 +1161,7 @@ function mapProjectFromDb(row: any): Project {
     clientEmail: row.client_email || '',
     clientCompany: row.client_company || '',
     groupId: (row.group_id as GroupId) || 'tech',
-    assignedLeaderId: row.assigned_leader_id || 'usr-leader-1',
+    assignedLeaderId: row.assigned_leader_id || FALLBACK_LEADER_USER_ID,
     assignedLeaderName: row.assigned_leader_name || 'Squad Leader',
     brief: row.brief || row.title || '',
     totalValue,
@@ -1188,9 +1198,9 @@ function mapAssignmentFromDb(row: any): Assignment {
     clientEmail: parsedDetails.clientEmail,
     clientCompany: parsedDetails.clientCompany,
     totalBudget: parsedDetails.totalBudget || Number(row.payout_amount || 0),
-    assignedLeaderId: parsedDetails.assignedLeaderId || row.assigned_to_user_id || 'usr-ceo-1',
+    assignedLeaderId: parsedDetails.assignedLeaderId || row.assigned_to_user_id || FALLBACK_OWNER_USER_ID,
     assignedLeaderName: parsedDetails.assignedLeaderName || 'Lead Coordinator',
-    assignedMemberIds: parsedDetails.assignedMemberIds || [row.assigned_to_user_id || 'usr-member-1'],
+    assignedMemberIds: parsedDetails.assignedMemberIds || [row.assigned_to_user_id || FALLBACK_MEMBER_USER_ID],
     squad: (parsedDetails.squad as GroupId) || 'tech',
     status: (row.status as PipelineStage) || 'in_progress',
     sanitizedBrief: parsedDetails.sanitizedBrief || {
@@ -1232,9 +1242,9 @@ function mapCertFromDb(row: any): Certificate {
     evaluationCriteria: Array.isArray(row.evaluation_criteria) ? row.evaluation_criteria : [],
     introParagraph: row.intro_paragraph,
     closingParagraph: row.closing_paragraph,
-    signatoryName: row.signatory_name || 'Mahad Abbas',
-    signatoryTitle: row.signatory_title || 'Founder & CEO',
-    watermarkText: row.watermark_text || 'DigiHust',
+    signatoryName: row.signatory_name || CERTIFICATE_DEFAULTS.signatoryName,
+    signatoryTitle: row.signatory_title || CERTIFICATE_DEFAULTS.signatoryTitle,
+    watermarkText: row.watermark_text || CERTIFICATE_DEFAULTS.watermarkText,
     contactEmail: row.contact_email,
     contactPhone: row.contact_phone,
     contactAddress: row.contact_address,
@@ -1256,9 +1266,9 @@ function mapAnnouncementFromDb(row: any): Announcement {
     body: row.content || '',
     scope: row.scope || 'global',
     groupId: row.group_id,
-    postedBy: row.author_id || row.posted_by || 'usr-ceo-1',
-    postedByName: row.author_name || row.posted_by_name || 'Mahad Abbas',
-    postedByRole: (row.author_role || row.posted_by_role || 'ceo') as UserRoleTier,
+    postedBy: row.author_id || row.posted_by || FALLBACK_OWNER_USER_ID,
+    postedByName: row.author_name || row.posted_by_name || FALLBACK_AUTHOR_NAME,
+    postedByRole: (row.author_role || row.posted_by_role || FALLBACK_AUTHOR_ROLE) as UserRoleTier,
     postedAt: row.created_at || row.posted_at || new Date().toISOString(),
     expiresAt: row.expires_at
   };
