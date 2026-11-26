@@ -8,10 +8,12 @@
 |----------|--------|----------|-----------|---------|
 | `VITE_SUPABASE_URL` | `VITE_` | `.env` / Vercel | **Public** (in browser bundle) | Supabase project REST endpoint |
 | `VITE_SUPABASE_ANON_KEY` | `VITE_` | `.env` / Vercel | **Public** (in browser bundle) | Supabase anonymous JWT  safe ONLY if RLS is correct |
-| `VITE_EMAILJS_SERVICE_ID` | `VITE_` | `.env` / Vercel | **Public** | EmailJS service ID for contact/OTP emails |
-| `VITE_EMAILJS_PUBLIC_KEY` | `VITE_` | `.env` / Vercel | **Public** | EmailJS SDK public key |
-| `VITE_EMAILJS_CONTACT_TEMPLATE_ID` | `VITE_` | `.env` / Vercel | **Public** | EmailJS template for contact form |
+| `VITE_EMAILJS_SERVICE_ID` | `VITE_` | `.env` / Vercel | **Public** | EmailJS service ID for OTP / assignment emails (`emailService.ts`) |
+| `VITE_EMAILJS_PUBLIC_KEY` | `VITE_` | `.env` / Vercel | **Public** | EmailJS SDK public key (`emailService.ts`) |
 | `VITE_EMAILJS_RESET_TEMPLATE_ID` | `VITE_` | `.env` / Vercel | **Public** | EmailJS template for OTP password reset |
+| `EMAILJS_SERVICE_ID` / `EMAILJS_PUBLIC_KEY` / `EMAILJS_PRIVATE_KEY` | none | Vercel dashboard only | **Server-side secret** | Lead / newsletter alert emails via `/api/send-email` |
+| `EMAILJS_CONTACT_TEMPLATE_ID` / `EMAILJS_CLIENT_CONFIRM_TEMPLATE_ID` | none | Vercel dashboard only | Server-side | Lead alert / client confirmation templates |
+| `LEAD_ALERT_EMAIL` / `FORMSUBMIT_ENDPOINT` | none | Vercel dashboard only | Server-side | Alert inbox; optional FormSubmit fallback URL |
 | `VITE_SITE_URL` | `VITE_` | `.env` / Vercel | **Public** | Canonical URL for prerender and SEO |
 | `CALLMEBOT_API_KEY` | none | Vercel dashboard only | **Server-side secret** | WhatsApp notifications via CallMeBot |
 | `WHATSAPP_NUMBERS` | none | Vercel dashboard only | **Server-side secret** | Comma-separated target WhatsApp numbers |

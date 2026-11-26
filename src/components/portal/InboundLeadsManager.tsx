@@ -21,9 +21,7 @@ export const InboundLeadsManager: React.FC = () => {
     updateLeadStatus, 
     deleteLead, 
     reviewLeadToProject, 
-    showToast,
-    siteContent,
-    updateSiteContent
+    showToast
   } = useApp();
 
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -42,22 +40,14 @@ export const InboundLeadsManager: React.FC = () => {
 
   // WhatsApp Gateway Configuration & Live Tester state
   const [showGatewayConfig, setShowGatewayConfig] = useState<boolean>(false);
-  const [callmebotKey, setCallmebotKey] = useState<string>(() => {
-    return siteContent?.callmebotApiKey || (typeof localStorage !== 'undefined' ? (localStorage.getItem('dgh_callmebot_api_key') || '') : '');
-  });
-  const [customWebhook, setCustomWebhook] = useState<string>(() => {
-    return siteContent?.whatsappWebhookUrl || (typeof localStorage !== 'undefined' ? (localStorage.getItem('dgh_whatsapp_webhook') || '') : '');
-  });
 
-  // Keep state in sync if siteContent changes
+  // SEC-012: gateway keys are server env only; clear copies older versions left on this device
   useEffect(() => {
-    if (siteContent?.callmebotApiKey && !callmebotKey) {
-      setCallmebotKey(siteContent.callmebotApiKey);
-    }
-    if (siteContent?.whatsappWebhookUrl && !customWebhook) {
-      setCustomWebhook(siteContent.whatsappWebhookUrl);
-    }
-  }, [siteContent?.callmebotApiKey, siteContent?.whatsappWebhookUrl]);
+    try {
+      localStorage.removeItem('dgh_callmebot_api_key');
+      localStorage.removeItem('dgh_whatsapp_webhook');
+    } catch {}
+  }, []);
   const [testStatus, setTestStatus] = useState<{ loading: boolean; message?: string; success?: boolean } | null>(null);
 
   // Conversion Modal State
@@ -234,23 +224,6 @@ export const InboundLeadsManager: React.FC = () => {
     }
   };
 
-  const handleSaveGatewaySettings = async () => {
-    const trimmedKey = callmebotKey.trim();
-    const trimmedWebhook = customWebhook.trim();
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('dgh_callmebot_api_key', trimmedKey);
-      localStorage.setItem('dgh_whatsapp_webhook', trimmedWebhook);
-    }
-    if (siteContent) {
-      await updateSiteContent({
-        ...siteContent,
-        callmebotApiKey: trimmedKey,
-        whatsappWebhookUrl: trimmedWebhook,
-      });
-    }
-    showToast('WhatsApp gateway credentials saved to database & active for all public forms.', 'success', 'Settings Saved');
-  };
-
   const handleTestWhatsAppDispatch = async () => {
     setTestStatus({ loading: true, message: 'Dispatching test notification to DigiHust Leadership WhatsApp numbers (+923226806396 / +923206806396)...' });
     try {
@@ -260,8 +233,6 @@ export const InboundLeadsManager: React.FC = () => {
         services: ['Test WhatsApp Alert Gateway'],
         description: 'Automated gateway connectivity test from DigiHust Management Portal',
         isTest: true,
-        callmebotApiKey: callmebotKey.trim() || undefined,
-        webhookUrl: customWebhook.trim() || undefined,
       });
 
       if (res.success) {
@@ -275,7 +246,7 @@ export const InboundLeadsManager: React.FC = () => {
         setTestStatus({
           loading: false,
           success: false,
-          message: res.details || 'Delivery unconfirmed. Please verify CallMeBot API key or Webhook URL below.',
+          message: res.details || 'Delivery unconfirmed. Check the WhatsApp provider settings in the hosting environment.',
         });
         showToast('WhatsApp alert delivery unconfirmed', 'warning', 'Gateway Notice');
       }
@@ -386,17 +357,6 @@ export const InboundLeadsManager: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {callmebotKey.trim() || customWebhook.trim() ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>WhatsApp Gateway Active</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span>WhatsApp: Gateway Key Needed</span>
-              </span>
-            )}
             <button
               onClick={() => setShowGatewayConfig(!showGatewayConfig)}
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--text-heading)] bg-[var(--bg-page)] hover:bg-[var(--bg-subtle)] transition-all cursor-pointer shadow-sm"
@@ -488,23 +448,11 @@ export const InboundLeadsManager: React.FC = () => {
                     </div>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    Receive free WhatsApp alerts directly to your phone. To activate: Send <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">I allow callmebot to send me messages</code> to <strong>+34 623 78 64 49</strong> or <strong>+34 911 06 14 62</strong> on WhatsApp, then paste the returned 6-digit API key below and click Save.
+                    Receive free WhatsApp alerts directly to your phone. To activate: Send <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">I allow callmebot to send me messages</code> to <strong>+34 623 78 64 49</strong> or <strong>+34 911 06 14 62</strong> on WhatsApp, then give the returned API key to the site administrator.
                   </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={callmebotKey}
-                      onChange={(e) => setCallmebotKey(e.target.value)}
-                      placeholder="Enter CallMeBot API Key (e.g. 123456)"
-                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-heading)] font-mono focus:outline-none focus:border-[var(--brand-teal)]"
-                    />
-                    <button
-                      onClick={handleSaveGatewaySettings}
-                      className="px-3.5 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    The key is set on the server as <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">CALLMEBOT_API_KEY</code>. It is never entered or stored in the portal.
+                  </p>
                 </div>
 
                 {/* Method 2: Custom Webhook Gateway */}
@@ -516,21 +464,9 @@ export const InboundLeadsManager: React.FC = () => {
                   <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                     Forward new client inquiry payloads directly to your custom webhook URL, Telegram bot, or Green-API / UltraMsg instance.
                   </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={customWebhook}
-                      onChange={(e) => setCustomWebhook(e.target.value)}
-                      placeholder="https://your-webhook-url.example.com/lead-alerts"
-                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-heading)] font-mono focus:outline-none focus:border-[var(--brand-teal)]"
-                    />
-                    <button
-                      onClick={handleSaveGatewaySettings}
-                      className="px-3.5 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    The webhook URL is set on the server as <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">WHATSAPP_WEBHOOK_URL</code>. It is never entered or stored in the portal.
+                  </p>
                 </div>
               </div>
             </motion.div>

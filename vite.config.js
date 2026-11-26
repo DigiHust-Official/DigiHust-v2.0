@@ -1,8 +1,9 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { checkEmailAddress } from './server/emailVerifier.js';
 import { sendWhatsAppNotification, buildSafeLead } from './server/whatsappNotifier.js';
+import { sendNotificationEmail, buildSafeEmailRequest } from './server/emailNotifier.js';
 
 // Dev-only CORS: allow localhost / loopback origins only (any port).
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
@@ -30,6 +31,12 @@ function serverApiPlugin() {
   return {
     name: 'server-api-middleware',
     configureServer(server) {
+      // Dev only: give the server/* helpers the non-VITE_ values from .env (shell values win)
+      const fileEnv = loadEnv(server.config.mode, process.cwd(), '');
+      for (const [key, value] of Object.entries(fileEnv)) {
+        if (process.env[key] === undefined) process.env[key] = value;
+      }
+
       server.middlewares.use(async (req, res, next) => {
         if (req.url && req.url.startsWith('/api/verify-email')) {
           try {
@@ -81,6 +88,48 @@ function serverApiPlugin() {
               res.end(JSON.stringify({ success: Boolean(result.success) }));
             } catch (err) {
               console.error('[Vite Dev Server] WhatsApp API error:', err?.message);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
+            }
+          });
+        } else if (req.url && req.url.startsWith('/api/send-email')) {
+          // SEC-012: same validation as api/send-email.js; respond with { success } only
+          res.setHeader('Content-Type', 'application/json');
+          setLocalCors(req, res);
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+          if (req.method === 'OPTIONS') {
+            res.statusCode = 200;
+            res.end();
+            return;
+          }
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ error: 'Method not allowed' }));
+            return;
+          }
+          if (rejectForeignOrigin(req, res)) return;
+
+          let body = '';
+          req.on('data', (chunk) => {
+            body += chunk;
+          });
+          req.on('end', async () => {
+            try {
+              let parsed = null;
+              try { parsed = body ? JSON.parse(body) : null; } catch (_) {}
+              const safe = buildSafeEmailRequest(parsed);
+              if (!safe) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ success: false, error: 'Missing or invalid fields.' }));
+                return;
+              }
+              const result = await sendNotificationEmail(safe, { origin: req.headers.origin });
+              res.statusCode = 200;
+              res.end(JSON.stringify({ success: Boolean(result.success) }));
+            } catch (err) {
+              console.error('[Vite Dev Server] Email API error:', err?.message);
               res.statusCode = 500;
               res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
             }

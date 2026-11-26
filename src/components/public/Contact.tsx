@@ -859,8 +859,6 @@ export const Contact: React.FC = () => {
           description: `${projectParam ? `[Referenced Case Study: ${projectParam}]\n\n` : ''}${form.description}\nStage: ${form.stage}`,
           attachmentName: uploadedAttachmentName || form.file?.name,
           attachmentUrl: uploadedAttachmentUrl,
-          callmebotApiKey: siteContent?.callmebotApiKey,
-          webhookUrl: siteContent?.whatsappWebhookUrl,
         });
       } catch (waErr) {
         console.warn('Background WhatsApp automated dispatch warning:', waErr);

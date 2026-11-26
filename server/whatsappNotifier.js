@@ -95,10 +95,9 @@ export async function sendWhatsAppNotification(leadData) {
   const results = [];
 
   // 1. Webhook / Automation dispatch (e.g. n8n, Zapier, Make, Green-API, UltraMsg)
-  // SEC-006: server env only
+  // SEC-006 / SEC-012: server env only, no VITE_ names
   const webhookUrl =
     process.env.WHATSAPP_WEBHOOK_URL ||
-    process.env.VITE_WHATSAPP_WEBHOOK_URL ||
     process.env.LEAD_NOTIFICATION_WEBHOOK;
   if (webhookUrl) {
     try {
