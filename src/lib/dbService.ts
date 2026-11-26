@@ -11,6 +11,53 @@ function leadInsertErrorMessage(error: { code?: string }): string {
   return 'We could not save your request. Please try again.';
 }
 
+// Row shape for `users` writes (shared by upsertUser and the bulk upsertUsers).
+function userToDbRow(user: User): Record<string, any> {
+  // Encode isCeoMaster flag inside custom_permissions so it persists cross-device
+  const basePerms = (user.delegatedPermissions || []).filter((p: string) => p !== 'ceo_master');
+  const permsWithFlags = user.isCeoMaster ? ['ceo_master', ...basePerms] : basePerms;
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    role_tier: user.roleTier || (user.role === 'management' ? 'manager' : (user.role === 'group_leader' ? 'group_leader' : (user.role === 'intern' ? 'intern' : 'member'))),
+    group_id: user.groupId || null,
+    title: user.title || 'Specialist',
+    avatar_url: user.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'User')}&background=1F7A8C&color=fff`,
+    specialties: user.specialties || [],
+    status: user.status || 'active',
+    join_year: user.joinYear || 2026,
+    bio: user.bio || '',
+    short_info: user.shortInfo || null,
+    portfolio_url: user.portfolioUrl || null,
+    phone: user.phone || '',
+    member_id: user.memberId || 'DGH2600167',
+    password_hash: user.passwordHash || '',
+    is_first_login: user.forcePasswordChange || false,
+    custom_permissions: permsWithFlags,
+    updated_at: new Date().toISOString()
+  };
+}
+
+// Row shape for `payouts` writes (shared by upsertPayout and the bulk upsertPayouts).
+function payoutToDbRow(payout: Payout): Record<string, any> {
+  return {
+    id: payout.id,
+    project_id: payout.projectId || '',
+    project_title: payout.projectTitle || '',
+    user_id: payout.userId || '',
+    user_name: payout.userName || '',
+    user_role: payout.userRole || 'freelancer',
+    group_name: payout.groupName || '',
+    role_description: payout.roleDescription || '',
+    amount: payout.amount || 0,
+    share_pct: payout.sharePct || 0,
+    paid_at: payout.paidAt || new Date().toISOString()
+  };
+}
+
 export const dbService = {
   // ── 1. Fetch All Initial Application State ──
   async fetchInitialData() {
@@ -105,32 +152,7 @@ export const dbService = {
   async upsertUser(user: User): Promise<{ success: boolean; error?: string }> {
     if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
     try {
-      // Encode isCeoMaster flag inside custom_permissions so it persists cross-device
-      const basePerms = (user.delegatedPermissions || []).filter((p: string) => p !== 'ceo_master');
-      const permsWithFlags = user.isCeoMaster ? ['ceo_master', ...basePerms] : basePerms;
-      
-      const payload: Record<string, any> = {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        role_tier: user.roleTier || (user.role === 'management' ? 'manager' : (user.role === 'group_leader' ? 'group_leader' : (user.role === 'intern' ? 'intern' : 'member'))),
-        group_id: user.groupId || null,
-        title: user.title || 'Specialist',
-        avatar_url: user.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'User')}&background=1F7A8C&color=fff`,
-        specialties: user.specialties || [],
-        status: user.status || 'active',
-        join_year: user.joinYear || 2026,
-        bio: user.bio || '',
-        short_info: user.shortInfo || null,
-        portfolio_url: user.portfolioUrl || null,
-        phone: user.phone || '',
-        member_id: user.memberId || 'DGH2600167',
-        password_hash: user.passwordHash || '',
-        is_first_login: user.forcePasswordChange || false,
-        custom_permissions: permsWithFlags,
-        updated_at: new Date().toISOString()
-      };
+      const payload = userToDbRow(user);
 
       let { error } = await supabase.from('users').upsert(payload);
 
@@ -174,6 +196,38 @@ export const dbService = {
       return { success: true };
     } catch (err: any) {
       console.error('Failed to sync user to Supabase:', err);
+      return { success: false, error: err?.message || 'Database sync failed' };
+    }
+  },
+
+  // PERF-003: many users in one request. If the batch hits a member ID collision or a
+  // missing profile column, fall back to upsertUser one by one (it handles both cases).
+  async upsertUsers(users: User[]): Promise<{ success: boolean; error?: string }> {
+    if (users.length === 0) return { success: true };
+    if (users.length === 1) return dbService.upsertUser(users[0]);
+    if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
+    try {
+      const { error } = await supabase.from('users').upsert(users.map(userToDbRow));
+      if (!error) return { success: true };
+
+      const needsPerRow =
+        error.code === '23505' ||
+        error.message?.includes('users_member_id_key') ||
+        ((error.code === 'PGRST204' || error.code === '42703') && /short_info|portfolio_url/.test(error.message || ''));
+      if (!needsPerRow) {
+        console.error('Failed to sync users to Supabase:', error.message);
+        return { success: false, error: error.message };
+      }
+
+      // Sequential, so each member ID retry sees the previous one.
+      let firstError: string | undefined;
+      for (const user of users) {
+        const res = await dbService.upsertUser(user);
+        if (!res.success && !firstError) firstError = res.error;
+      }
+      return firstError ? { success: false, error: firstError } : { success: true };
+    } catch (err: any) {
+      console.error('Failed to sync users to Supabase:', err);
       return { success: false, error: err?.message || 'Database sync failed' };
     }
   },
@@ -660,22 +714,27 @@ export const dbService = {
   async upsertPayout(payout: Payout) {
     if (!isSupabaseConfigured || !supabase) return;
     try {
-      const { error } = await supabase.from('payouts').upsert({
-        id: payout.id,
-        project_id: payout.projectId || '',
-        project_title: payout.projectTitle || '',
-        user_id: payout.userId || '',
-        user_name: payout.userName || '',
-        user_role: payout.userRole || 'freelancer',
-        group_name: payout.groupName || '',
-        role_description: payout.roleDescription || '',
-        amount: payout.amount || 0,
-        share_pct: payout.sharePct || 0,
-        paid_at: payout.paidAt || new Date().toISOString()
-      });
+      const { error } = await supabase.from('payouts').upsert(payoutToDbRow(payout));
       if (error) console.error('Failed to upsert payout:', error.message);
     } catch (err) {
       console.error('Failed to upsert payout in Supabase:', err);
+    }
+  },
+
+  // PERF-003: all payouts of one release in a single request.
+  async upsertPayouts(payouts: Payout[]): Promise<{ success: boolean; error?: string }> {
+    if (payouts.length === 0) return { success: true };
+    if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
+    try {
+      const { error } = await supabase.from('payouts').upsert(payouts.map(payoutToDbRow));
+      if (error) {
+        console.error('Failed to upsert payouts:', error.message);
+        return { success: false, error: error.message };
+      }
+      return { success: true };
+    } catch (err: any) {
+      console.error('Failed to upsert payouts in Supabase:', err);
+      return { success: false, error: err?.message || 'Network error' };
     }
   },
 

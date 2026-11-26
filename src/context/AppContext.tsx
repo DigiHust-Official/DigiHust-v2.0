@@ -18,6 +18,7 @@ import { dbService } from '../lib/dbService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
 import { emailService } from '../lib/emailService';
+import { createDebouncedStorageWriter } from '../lib/debouncedStorage';
 import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
 import { ToastContainer, ToastMessage } from '../components/common/ToastContainer';
 
@@ -316,6 +317,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
+  // PERF-003: dataset caches are written debounced (serialized once per burst of changes)
+  // and flushed when the page is hidden or closed.
+  const cacheWriterRef = useRef(createDebouncedStorageWriter(500));
+  const cacheWriter = cacheWriterRef.current;
+  useEffect(() => {
+    const flushOnHide = () => {
+      if (document.visibilityState === 'hidden') cacheWriter.flush();
+    };
+    window.addEventListener('pagehide', cacheWriter.flush);
+    document.addEventListener('visibilitychange', flushOnHide);
+    return () => {
+      window.removeEventListener('pagehide', cacheWriter.flush);
+      document.removeEventListener('visibilitychange', flushOnHide);
+      cacheWriter.flush();
+    };
+  }, [cacheWriter]);
+
+  // Users whose base64 avatar upload is in progress, so overlapping syncs don't upload twice.
+  const avatarMigrationsRef = useRef<Set<string>>(new Set());
+
   // ── REAL-TIME HOT LOADING & MULTI-DEVICE MESH SYNCHRONIZER ───────────────
   useEffect(() => {
     // 1. Subscribe to Real-Time Mesh Channel for instantaneous millisecond updates
@@ -360,17 +381,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (cloudData.users) {
           setUsers(cloudData.users);
           syncIdCounter(cloudData.users);
-          // Migrate any Base64 avatars to Supabase Storage in background
-          cloudData.users.forEach((cloudUser) => {
-            if (cloudUser?.avatarUrl?.startsWith('data:image/')) {
-              dbService.migrateBase64Avatar(cloudUser.id, cloudUser.avatarUrl)
-                .then((url) => {
-                  if (url && url !== cloudUser.avatarUrl) {
-                    dbService.upsertUser({ ...cloudUser, avatarUrl: url });
-                  }
-                });
-            }
-          });
+          // Migrate any Base64 avatars to Supabase Storage in background.
+          // PERF-003: uploads run once per user at a time; the new URLs are saved in one request.
+          const inFlight = avatarMigrationsRef.current;
+          const toMigrate = cloudData.users.filter(
+            (u) => u?.avatarUrl?.startsWith('data:image/') && !inFlight.has(u.id)
+          );
+          if (toMigrate.length > 0) {
+            toMigrate.forEach((u) => inFlight.add(u.id));
+            Promise.all(
+              toMigrate.map(async (cloudUser) => {
+                const url = await dbService.migrateBase64Avatar(cloudUser.id, cloudUser.avatarUrl);
+                return url && url !== cloudUser.avatarUrl ? { ...cloudUser, avatarUrl: url } : null;
+              })
+            )
+              .then((rows) => dbService.upsertUsers(rows.filter((u): u is User => u !== null)))
+              .finally(() => toMigrate.forEach((u) => inFlight.delete(u.id)));
+          }
         }
 
         // 2. LEADS — Cloud authoritative (READ-ONLY on mount)
@@ -460,10 +487,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, []);
 
-  // Sync to LocalStorage (Offline Resilience with safe try-catch)
+  // Sync to LocalStorage (Offline Resilience). PERF-003: datasets are written debounced;
+  // the small auth keys (current user, is_authenticated) are still written immediately.
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_users`, JSON.stringify(users));
-  }, [users]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_users`, users);
+  }, [users, cacheWriter]);
 
   useEffect(() => {
     // LOGIC-009: with no seed users, currentUser can be undefined before login.
@@ -482,44 +510,63 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [isAuthenticated]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_leads`, JSON.stringify(leads));
-  }, [leads]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_leads`, leads);
+  }, [leads, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_projects`, JSON.stringify(projects));
-  }, [projects]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_projects`, projects);
+  }, [projects, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_assignments`, JSON.stringify(assignments));
-  }, [assignments]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_assignments`, assignments);
+  }, [assignments, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_certificates`, JSON.stringify(certificates));
-  }, [certificates]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_certificates`, certificates);
+  }, [certificates, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_announcements`, JSON.stringify(announcements));
-  }, [announcements]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_announcements`, announcements);
+  }, [announcements, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_payouts`, JSON.stringify(payouts));
-  }, [payouts]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_payouts`, payouts);
+  }, [payouts, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_applicants`, JSON.stringify(applicants));
-  }, [applicants]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_applicants`, applicants);
+  }, [applicants, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_settings`, JSON.stringify(settings));
-  }, [settings]);
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_settings`, settings);
+  }, [settings, cacheWriter]);
 
   useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_site_content`, JSON.stringify(siteContent));
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_site_content`, siteContent);
+  }, [siteContent, cacheWriter]);
+
+  useEffect(() => {
+    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_audit_logs`, auditLogs);
+  }, [auditLogs, cacheWriter]);
+
+  // PERF-003: latest CMS content, so CMS writes can be built outside state updaters without
+  // ever persisting an older copy (which could roll back newer edits in the database).
+  const siteContentRef = useRef<SiteContent>(siteContent);
+  useEffect(() => {
+    siteContentRef.current = siteContent;
   }, [siteContent]);
 
-  useEffect(() => {
-    safeSetItem(`${LOCAL_STORAGE_KEY}_audit_logs`, JSON.stringify(auditLogs));
-  }, [auditLogs]);
+  // Applies a pure CMS change to the latest content. Returns the new content, or null if unchanged.
+  // The caller persists / broadcasts the result (never inside the updater).
+  const commitSiteContent = (change: (prev: SiteContent) => SiteContent): SiteContent | null => {
+    const base = siteContentRef.current;
+    const next = change(base);
+    if (next === base) return null;
+    siteContentRef.current = next;
+    // If state moved on since `base` (e.g. a realtime update), apply the same change to it.
+    setSiteContent(prev => (prev === base ? next : change(prev)));
+    return next;
+  };
 
   // Auth Handlers
   const currentTier = getUserRoleTier(currentUser);
@@ -838,11 +885,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       documents: []
     };
 
-    setUsers(prev => {
-      const next = [newUser, ...prev];
-      realtimeSync.broadcast('USERS_UPDATED', next);
-      return next;
-    });
+    setUsers(prev => [newUser, ...prev]);
+    realtimeSync.broadcast('USERS_UPDATED', [newUser, ...users]);
     dbService.upsertUser(newUser);
 
     // Record Security Audit Log
@@ -876,27 +920,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, error: 'Cannot remove the active logged-in master administrator account.' };
     }
 
-    setUsers(prev => {
-      const next = prev.filter(u => u.id !== targetUserId);
-      realtimeSync.broadcast('USERS_UPDATED', next);
-      return next;
-    });
+    setUsers(prev => prev.filter(u => u.id !== targetUserId));
+    realtimeSync.broadcast('USERS_UPDATED', users.filter(u => u.id !== targetUserId));
     dbService.deleteUser(targetUserId);
 
     // Also remove from CMS team members showcase if present
-    if (siteContent.teamMembers && siteContent.teamMembers.length > 0) {
-      const updatedTeamMembers = siteContent.teamMembers.filter(
-        tm => tm.id !== targetUserId && tm.name.toLowerCase().trim() !== targetUser.name.toLowerCase().trim()
+    const targetName = targetUser.name.toLowerCase().trim();
+    const updatedSiteContent = commitSiteContent((prev) => {
+      const team = prev.teamMembers || [];
+      const updatedTeamMembers = team.filter(
+        tm => tm.id !== targetUserId && tm.name.toLowerCase().trim() !== targetName
       );
-      if (updatedTeamMembers.length !== siteContent.teamMembers.length) {
-        setSiteContent((prev) => {
-          const updatedSiteContent = { ...prev, teamMembers: updatedTeamMembers };
-          if (persistSiteContent(updatedSiteContent)) {
-            realtimeSync.broadcast('CMS_UPDATED', updatedSiteContent);
-          }
-          return updatedSiteContent;
-        });
-      }
+      return updatedTeamMembers.length === team.length ? prev : { ...prev, teamMembers: updatedTeamMembers };
+    });
+    if (updatedSiteContent && persistSiteContent(updatedSiteContent)) {
+      realtimeSync.broadcast('CMS_UPDATED', updatedSiteContent);
     }
 
     const auditEntry: SecurityAuditLog = {
@@ -1231,14 +1269,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       timestamp: new Date().toISOString()
     };
 
-    setProjects(prev => prev.map(p => {
-      if (p.id === projectId) {
-        const updated = { ...p, comments: [...p.comments, newComment] };
-        dbService.upsertProject(updated);
-        return updated;
-      }
-      return p;
-    }));
+    // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
+    const current = projects.find(p => p.id === projectId);
+    if (!current) return;
+    const updated = { ...current, comments: [...current.comments, newComment] };
+    setProjects(prev => prev.map(p => (p.id === projectId ? updated : p)));
+    dbService.upsertProject(updated);
   };
 
   const releaseProjectPayout = (projectId: string) => {
@@ -1304,12 +1340,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
 
     setPayouts(prev => [...newPayouts, ...prev]);
-    // Persist every payout to Supabase cloud
-    newPayouts.forEach(p => dbService.upsertPayout(p));
+    // Persist every payout to Supabase cloud (PERF-003: one request for the whole release)
+    dbService.upsertPayouts(newPayouts);
     updateProjectStatus(projectId, 'paid');
   };
 
   // ── ASSIGNMENT WORKSPACE ACTIONS ───────────────────────────────────────────
+
+  // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
+  const saveAssignmentChange = (assignmentId: string, change: (a: Assignment) => Assignment) => {
+    const current = assignments.find(a => a.id === assignmentId);
+    if (!current) return;
+    const updated = change(current);
+    setAssignments(prev => prev.map(a => (a.id === assignmentId ? updated : a)));
+    dbService.upsertAssignment(updated);
+  };
 
   const createAssignment = (assignmentData: Omit<Assignment, 'id' | 'createdAt' | 'subTasks' | 'milestones' | 'deliverables' | 'comments'>) => {
     const newAssignment: Assignment = {
@@ -1326,14 +1371,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateAssignmentStatus = (assignmentId: string, newStatus: PipelineStage) => {
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = { ...a, status: newStatus };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
-    }));
+    saveAssignmentChange(assignmentId, a => ({ ...a, status: newStatus }));
   };
 
   const deleteAssignment = (assignmentId: string) => {
@@ -1352,33 +1390,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'todo',
       dueDate
     };
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = { ...a, subTasks: [...a.subTasks, newSubTask] };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
-    }));
+    saveAssignmentChange(assignmentId, a => ({ ...a, subTasks: [...a.subTasks, newSubTask] }));
   };
 
   const toggleSubTask = (assignmentId: string, subTaskId: string) => {
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = {
-          ...a,
-          subTasks: a.subTasks.map(st => {
-            if (st.id === subTaskId) {
-              const nextStatus = st.status === 'completed' ? 'in_progress' : 'completed';
-              return { ...st, status: nextStatus as any };
-            }
-            return st;
-          })
-        };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
+    saveAssignmentChange(assignmentId, a => ({
+      ...a,
+      subTasks: a.subTasks.map(st => {
+        if (st.id === subTaskId) {
+          const nextStatus = st.status === 'completed' ? 'in_progress' : 'completed';
+          return { ...st, status: nextStatus as any };
+        }
+        return st;
+      })
     }));
   };
 
@@ -1389,27 +1413,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetDate,
       isCompleted: false
     };
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = { ...a, milestones: [...a.milestones, newMilestone] };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
-    }));
+    saveAssignmentChange(assignmentId, a => ({ ...a, milestones: [...a.milestones, newMilestone] }));
   };
 
   const toggleMilestone = (assignmentId: string, milestoneId: string) => {
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = {
-          ...a,
-          milestones: a.milestones.map(m => m.id === milestoneId ? { ...m, isCompleted: !m.isCompleted } : m)
-        };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
+    saveAssignmentChange(assignmentId, a => ({
+      ...a,
+      milestones: a.milestones.map(m => m.id === milestoneId ? { ...m, isCompleted: !m.isCompleted } : m)
     }));
   };
 
@@ -1424,14 +1434,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'pending',
       notes
     };
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = { ...a, deliverables: [newDeliverable, ...a.deliverables] };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
-    }));
+    saveAssignmentChange(assignmentId, a => ({ ...a, deliverables: [newDeliverable, ...a.deliverables] }));
   };
 
   const addAssignmentComment = (assignmentId: string, text: string) => {
@@ -1444,14 +1447,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       text,
       timestamp: new Date().toISOString()
     };
-    setAssignments(prev => prev.map(a => {
-      if (a.id === assignmentId) {
-        const updated = { ...a, comments: [...a.comments, newComment] };
-        dbService.upsertAssignment(updated);
-        return updated;
-      }
-      return a;
-    }));
+    saveAssignmentChange(assignmentId, a => ({ ...a, comments: [...a.comments, newComment] }));
   };
 
   // ── CERTIFICATE & TEMPLATE ACTIONS ────────────────────────────────────────
@@ -1493,14 +1489,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString().split('T')[0]
     };
 
-    setSiteContent((prev) => {
-      const newContent = {
-        ...prev,
-        certificateTemplates: [...(prev.certificateTemplates || certificateTemplates), newTpl]
-      };
-      persistSiteContent(newContent);
-      return newContent;
-    });
+    const newContent = commitSiteContent((prev) => ({
+      ...prev,
+      certificateTemplates: [...(prev.certificateTemplates || certificateTemplates), newTpl]
+    }));
+    if (newContent) persistSiteContent(newContent);
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -1518,25 +1511,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateCertificateTemplate = (templateId: string, updates: Partial<CertificateTemplate>) => {
-    setSiteContent((prev) => {
-      const newContent = {
-        ...prev,
-        certificateTemplates: (prev.certificateTemplates || certificateTemplates).map(t => t.id === templateId ? { ...t, ...updates } : t)
-      };
-      persistSiteContent(newContent);
-      return newContent;
-    });
+    const newContent = commitSiteContent((prev) => ({
+      ...prev,
+      certificateTemplates: (prev.certificateTemplates || certificateTemplates).map(t => t.id === templateId ? { ...t, ...updates } : t)
+    }));
+    if (newContent) persistSiteContent(newContent);
   };
 
   const deleteCertificateTemplate = (templateId: string) => {
-    setSiteContent((prev) => {
-      const newContent = {
-        ...prev,
-        certificateTemplates: (prev.certificateTemplates || certificateTemplates).filter(t => t.id !== templateId)
-      };
-      persistSiteContent(newContent);
-      return newContent;
-    });
+    const newContent = commitSiteContent((prev) => ({
+      ...prev,
+      certificateTemplates: (prev.certificateTemplates || certificateTemplates).filter(t => t.id !== templateId)
+    }));
+    if (newContent) persistSiteContent(newContent);
   };
 
   const generateMemberCertificate = (memberId: string, templateId?: string, overrides?: Partial<Certificate>): Certificate => {
@@ -1627,15 +1614,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return newCert;
   };
 
+  // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
+  const saveCertificateChange = (certId: string, change: (c: Certificate) => Certificate) => {
+    const current = certificates.find(c => c.id === certId);
+    if (!current) return;
+    const updated = change(current);
+    setCertificates(prev => prev.map(c => (c.id === certId ? updated : c)));
+    dbService.upsertCertificate(updated);
+  };
+
   const revokeCertificate = (certId: string, reason?: string) => {
-    setCertificates(prev => prev.map(c => {
-      if (c.id === certId) {
-        const updated = { ...c, status: 'revoked' as const, revocationReason: reason || 'Revoked by Executive Management' };
-        dbService.upsertCertificate(updated);
-        return updated;
-      }
-      return c;
-    }));
+    saveCertificateChange(certId, c => ({ ...c, status: 'revoked' as const, revocationReason: reason || 'Revoked by Executive Management' }));
     const cert = certificates.find(c => c.id === certId);
     if (cert) {
       const auditEntry: SecurityAuditLog = {
@@ -1655,14 +1644,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const restoreCertificate = (certId: string) => {
-    setCertificates(prev => prev.map(c => {
-      if (c.id === certId) {
-        const updated = { ...c, status: 'valid' as const, revocationReason: undefined };
-        dbService.upsertCertificate(updated);
-        return updated;
-      }
-      return c;
-    }));
+    saveCertificateChange(certId, c => ({ ...c, status: 'valid' as const, revocationReason: undefined }));
   };
 
   const attachMemberDriveDocument = (
@@ -1724,17 +1706,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const toggleCertificateLock = (certId: string, isLocked: boolean) => {
-    setCertificates(prev => prev.map(c => {
-      if (c.id === certId) {
-        const updated = {
-          ...c,
-          isLocked,
-          releasedAt: !isLocked ? (c.releasedAt || new Date().toISOString()) : undefined
-        };
-        dbService.upsertCertificate(updated);
-        return updated;
-      }
-      return c;
+    saveCertificateChange(certId, c => ({
+      ...c,
+      isLocked,
+      releasedAt: !isLocked ? (c.releasedAt || new Date().toISOString()) : undefined
     }));
 
     const cert = certificates.find(c => c.id === certId);
@@ -1757,14 +1732,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const toggleCertificateHidden = (certId: string, isHidden: boolean) => {
-    setCertificates(prev => prev.map(c => {
-      if (c.id === certId) {
-        const updated = { ...c, isHidden };
-        dbService.upsertCertificate(updated);
-        return updated;
-      }
-      return c;
-    }));
+    saveCertificateChange(certId, c => ({ ...c, isHidden }));
 
     const cert = certificates.find(c => c.id === certId);
     if (cert) {
@@ -1786,19 +1754,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateCertificateDriveUrl = (certId: string, driveUrl: string, documentTitle?: string, isLocked?: boolean, isHidden?: boolean) => {
-    setCertificates(prev => prev.map(c => {
-      if (c.id === certId) {
-        const updated = {
-          ...c,
-          driveUrl,
-          documentTitle: documentTitle || c.documentTitle,
-          isLocked: isLocked !== undefined ? isLocked : c.isLocked,
-          isHidden: isHidden !== undefined ? isHidden : c.isHidden
-        };
-        dbService.upsertCertificate(updated);
-        return updated;
-      }
-      return c;
+    saveCertificateChange(certId, c => ({
+      ...c,
+      driveUrl,
+      documentTitle: documentTitle || c.documentTitle,
+      isLocked: isLocked !== undefined ? isLocked : c.isLocked,
+      isHidden: isHidden !== undefined ? isHidden : c.isHidden
     }));
     showToast('Document updated and synced to cloud.', 'success');
   };
@@ -1838,18 +1799,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     // Build the saved row outside the state updater (updaters must stay side-effect free)
     const base = users.find(u => u.id === userId) || (currentUser?.id === userId ? currentUser : undefined);
 
-    setUsers(prev => {
-      const updated = prev.map(u => (u.id === userId ? { ...u, ...updates } : u));
-      realtimeSync.broadcast('USERS_UPDATED', updated);
-      return updated;
-    });
+    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...updates } : u)));
+    realtimeSync.broadcast('USERS_UPDATED', users.map(u => (u.id === userId ? { ...u, ...updates } : u)));
 
     if (currentUser && currentUser.id === userId) {
-      setCurrentUser(prev => {
-        const next = { ...prev, ...updates };
-        safeSetItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(next));
-        return next;
-      });
+      // The current-user effect writes the localStorage cache (PERF-003: not inside the updater)
+      setCurrentUser(prev => ({ ...prev, ...updates }));
     }
 
     realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates });
@@ -1858,83 +1813,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return dbService.upsertUser({ ...base, ...updates });
   };
 
+  // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
+  const saveUserChange = (userId: string, change: (u: User) => User) => {
+    const current = users.find(u => u.id === userId);
+    if (!current) return;
+    const updated = change(current);
+    setUsers(prev => prev.map(u => (u.id === userId ? updated : u)));
+    dbService.upsertUser(updated);
+  };
+
   const changeUserStatus = (userId: string, newStatus: UserStatus, reason: string, changedBy: string) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const log = {
-          timestamp: new Date().toISOString(),
-          from: u.status,
-          to: newStatus,
-          reason,
-          changedBy
-        };
-        const updated: User = {
-          ...u,
-          status: newStatus,
-          statusHistory: [log, ...(u.statusHistory || [])]
-        };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(userId, u => {
+      const log = {
+        timestamp: new Date().toISOString(),
+        from: u.status,
+        to: newStatus,
+        reason,
+        changedBy
+      };
+      return {
+        ...u,
+        status: newStatus,
+        statusHistory: [log, ...(u.statusHistory || [])]
+      };
+    });
   };
 
   const addUserNote = (userId: string, text: string, authorId: string, authorName: string) => {
     const newNote = { id: `note-${Date.now()}`, timestamp: new Date().toISOString(), authorId, authorName, text };
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const updated = { ...u, notes: [newNote, ...(u.notes || [])] };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(userId, u => ({ ...u, notes: [newNote, ...(u.notes || [])] }));
   };
 
   const deleteUserNote = (userId: string, noteId: string) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const updated = { ...u, notes: (u.notes || []).filter(n => n.id !== noteId) };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(userId, u => ({ ...u, notes: (u.notes || []).filter(n => n.id !== noteId) }));
   };
 
   const setUserSplitOverride = (userId: string, splitOverride?: SplitOverride) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const updated = { ...u, splitOverride };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(userId, u => ({ ...u, splitOverride }));
   };
 
   const reassignUserSquad = (userId: string, newGroupId?: GroupId) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const updated = { ...u, groupId: newGroupId };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(userId, u => ({ ...u, groupId: newGroupId }));
   };
 
   const changeUserRole = (userId: string, newRole: UserRole) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        const newTier: UserRoleTier = newRole === 'management' ? 'manager' : newRole === 'group_leader' ? 'group_leader' : 'member';
-        const updated = { ...u, role: newRole, roleTier: newTier };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    const newTier: UserRoleTier = newRole === 'management' ? 'manager' : newRole === 'group_leader' ? 'group_leader' : 'member';
+    saveUserChange(userId, u => ({ ...u, role: newRole, roleTier: newTier }));
   };
 
   // Strict Executive Authority: Only CEO can modify Role Tiers with logged audit records
@@ -1948,14 +1872,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const mappedRole: UserRole = (newRoleTier === 'ceo' || newRoleTier === 'manager') ? 'management' : (newRoleTier === 'group_leader' ? 'group_leader' : 'freelancer');
 
-    setUsers(prev => prev.map(u => {
-      if (u.id === targetUserId) {
-        const updated = { ...u, roleTier: newRoleTier, role: mappedRole };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(targetUserId, u => ({ ...u, roleTier: newRoleTier, role: mappedRole }));
 
     // Record Security Audit Log
     const auditEntry: SecurityAuditLog = {
@@ -1983,14 +1900,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const targetUser = users.find(u => u.id === targetUserId);
     if (!targetUser) return { success: false, error: 'User not found.' };
 
-    setUsers(prev => prev.map(u => {
-      if (u.id === targetUserId) {
-        const updated = { ...u, groupId: newGroupId };
-        dbService.upsertUser(updated);
-        return updated;
-      }
-      return u;
-    }));
+    saveUserChange(targetUserId, u => ({ ...u, groupId: newGroupId }));
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -2046,11 +1956,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       documents: []
     };
 
-    setUsers(prev => {
-      const next = [newUser, ...prev];
-      realtimeSync.broadcast('USERS_UPDATED', next);
-      return next;
-    });
+    setUsers(prev => [newUser, ...prev]);
+    realtimeSync.broadcast('USERS_UPDATED', [newUser, ...users]);
     dbService.upsertUser(newUser);
 
     // Record Security Audit Log
@@ -2107,12 +2014,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdUsers.push(newUser);
     });
 
-    setUsers(prev => {
-      const next = [...createdUsers, ...prev];
-      realtimeSync.broadcast('USERS_UPDATED', next);
-      return next;
-    });
-    createdUsers.forEach(u => dbService.upsertUser(u));
+    setUsers(prev => [...createdUsers, ...prev]);
+    realtimeSync.broadcast('USERS_UPDATED', [...createdUsers, ...users]);
+    // PERF-003: one request for the whole import
+    dbService.upsertUsers(createdUsers);
     return { count: createdUsers.length, newUsers: createdUsers };
   };
 
@@ -2121,18 +2026,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const timestamp = new Date().toISOString();
     const names = pendingMembers.map(u => `${u.name} (${u.memberId})`);
 
-    setUsers(prev => {
-      const updated = prev.map(u => {
-        if (u.credentialsSentAt === null || u.credentialsSentAt === undefined) {
-          const up = { ...u, credentialsSentAt: timestamp };
-          dbService.upsertUser(up);
-          return up;
-        }
-        return u;
-      });
-      realtimeSync.broadcast('USERS_UPDATED', updated);
-      return updated;
-    });
+    // PERF-003: rows built outside the state updater, saved in one request
+    const sentUsers = new Map(pendingMembers.map(u => [u.id, { ...u, credentialsSentAt: timestamp }]));
+    setUsers(prev => prev.map(u => sentUsers.get(u.id) || u));
+    realtimeSync.broadcast('USERS_UPDATED', users.map(u => sentUsers.get(u.id) || u));
+    dbService.upsertUsers(Array.from(sentUsers.values()));
 
     return { count: pendingMembers.length, memberNames: names };
   };
@@ -2142,16 +2040,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateSiteContent = (section: keyof SiteContent | Partial<SiteContent>, data?: any) => {
     if (!canWriteSiteContent()) return;
 
-    setSiteContent((prev) => {
-      const newContent: SiteContent = typeof section === 'string'
-        ? { ...prev, [section]: data }
-        : { ...prev, ...section };
-
-      safeSetItem(`${LOCAL_STORAGE_KEY}_site_content`, JSON.stringify(newContent));
+    // PERF-003: persist + broadcast outside the updater; the cache effect writes localStorage
+    const newContent = commitSiteContent((prev): SiteContent => typeof section === 'string'
+      ? { ...prev, [section]: data }
+      : { ...prev, ...section });
+    if (newContent) {
       persistSiteContent(newContent);
       realtimeSync.broadcast('CMS_UPDATED', newContent);
-      return newContent;
-    });
+    }
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -2174,17 +2070,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: item.id || item.slug || `${String(section).slice(0, 4)}-${Date.now()}`
     };
 
-    setSiteContent((prev) => {
+    const newContent = commitSiteContent((prev) => {
       const currentList = Array.isArray(prev[section]) ? ([...prev[section] as any[]]) : [];
-      const newContent = {
+      return {
         ...prev,
         [section]: [...currentList, guaranteedItem]
       };
-      safeSetItem(`${LOCAL_STORAGE_KEY}_site_content`, JSON.stringify(newContent));
+    });
+    if (newContent) {
       persistSiteContent(newContent);
       realtimeSync.broadcast('CMS_UPDATED', newContent);
-      return newContent;
-    });
+    }
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -2206,7 +2102,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   ) => {
     if (!canWriteSiteContent()) return;
 
-    setSiteContent((prev) => {
+    const newContent = commitSiteContent((prev) => {
       const currentList = Array.isArray(prev[section]) ? ([...prev[section] as any[]]) : [];
       let indexToRemove = -1;
       if (typeof targetIndex === 'number' && targetIndex >= 0 && targetIndex < currentList.length) {
@@ -2218,16 +2114,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (indexToRemove === -1) return prev;
 
       const updatedList = currentList.filter((_, idx) => idx !== indexToRemove);
-      const newContent: SiteContent = {
+      return {
         ...prev,
         [section]: updatedList
       };
-
-      safeSetItem(`${LOCAL_STORAGE_KEY}_site_content`, JSON.stringify(newContent));
+    });
+    if (newContent) {
       persistSiteContent(newContent);
       realtimeSync.broadcast('CMS_UPDATED', newContent);
-      return newContent;
-    });
+    }
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -2250,7 +2145,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   ) => {
     if (!canWriteSiteContent()) return;
 
-    setSiteContent((prev) => {
+    const newContent = commitSiteContent((prev) => {
       const currentList = Array.isArray(prev[section]) ? ([...prev[section] as any[]]) : [];
 
       let indexToUpdate = -1;
@@ -2277,22 +2172,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return item;
       });
 
-      const newContent: SiteContent = {
+      return {
         ...prev,
         [section]: updatedList
       };
-
-      safeSetItem(`${LOCAL_STORAGE_KEY}_site_content`, JSON.stringify(newContent));
+    });
+    if (newContent) {
       persistSiteContent(newContent);
       realtimeSync.broadcast('CMS_UPDATED', newContent);
-      return newContent;
-    });
+    }
   };
 
   const resetSiteContent = () => {
     if (!canWriteSiteContent()) return;
+    siteContentRef.current = DEFAULT_SITE_CONTENT;
     setSiteContent(DEFAULT_SITE_CONTENT);
-    safeSetItem(`${LOCAL_STORAGE_KEY}_site_content`, JSON.stringify(DEFAULT_SITE_CONTENT));
     persistSiteContent(DEFAULT_SITE_CONTENT);
     realtimeSync.broadcast('CMS_UPDATED', DEFAULT_SITE_CONTENT);
 
@@ -2314,16 +2208,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     // Non-admins (and other tabs echoing a PINNED_UPDATED broadcast) only update
     // their local view; they never write site_content.
     const allowed = canWriteSiteContent();
-    // Build on the LATEST content (functional update), not a possibly stale closure,
+    // Build on the LATEST content (commitSiteContent), not a possibly stale closure,
     // so pinning can never roll back newer CMS edits such as case studies.
-    setSiteContent((prev) => {
-      const newContent = { ...prev, pinnedMemberIds: pinnedIds };
-      if (allowed) {
-        persistSiteContent(newContent);
-        realtimeSync.broadcast('CMS_UPDATED', newContent);
-      }
-      return newContent;
-    });
+    const newContent = commitSiteContent((prev) => ({ ...prev, pinnedMemberIds: pinnedIds }));
+    if (newContent && allowed) {
+      persistSiteContent(newContent);
+      realtimeSync.broadcast('CMS_UPDATED', newContent);
+    }
     // Also sync to localStorage as fast local cache
     try { localStorage.setItem('digihust_pinned_members', JSON.stringify(pinnedIds)); } catch { }
   };
