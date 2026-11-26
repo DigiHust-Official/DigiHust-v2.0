@@ -298,11 +298,12 @@ export const notificationService = {
 
       if (res.ok) {
         const json = await res.json().catch(() => ({}));
-        if (json?.success && json?.results && json.results.some((r: any) => r.ok)) {
+        // SEC-006: the API responds with { success } only
+        if (json?.success) {
           if (import.meta.env.DEV) {
             console.log('✓ Automated Background WhatsApp Dispatched to DigiHust Leadership');
           }
-          return { success: true, results: json.results };
+          return { success: true };
         }
         if (json?.error || json?.reason) {
           console.warn('WhatsApp API notice:', json.error || json.reason);
