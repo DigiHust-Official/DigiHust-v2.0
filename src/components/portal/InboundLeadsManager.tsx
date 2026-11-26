@@ -204,7 +204,7 @@ export const InboundLeadsManager: React.FC = () => {
     setActiveEmailDropdownLeadId(null);
   };
 
-  const handleSaveManualPhoneAndLaunch = () => {
+  const handleSaveManualPhoneAndLaunch = async () => {
     if (!phonePromptLead) return;
     const trimmed = manualPhoneInput.trim();
     const cleanDigits = trimmed.replace(/[^0-9]/g, '');
@@ -213,16 +213,24 @@ export const InboundLeadsManager: React.FC = () => {
       return;
     }
 
-    dbService.updateLead(phonePromptLead.id, { clientPhone: trimmed, phone: trimmed });
-    phonePromptLead.clientPhone = trimmed;
-    phonePromptLead.phone = trimmed;
+    const lead = phonePromptLead;
+    lead.clientPhone = trimmed;
+    lead.phone = trimmed;
 
-    const clientName = phonePromptLead.clientName || 'Client';
-    const waGreeting = `Hello ${clientName},\n\nThis is ${currentUser?.name || 'DigiHust Operations'} from DigiHust Executive Leadership. We received your project inquiry for "${phonePromptLead.title || 'Digital Solution'}" and would love to coordinate your project discovery alignment.\n\nWhen would you be available for a brief 15-minute alignment call?`;
+    const clientName = lead.clientName || 'Client';
+    const waGreeting = `Hello ${clientName},\n\nThis is ${currentUser?.name || 'DigiHust Operations'} from DigiHust Executive Leadership. We received your project inquiry for "${lead.title || 'Digital Solution'}" and would love to coordinate your project discovery alignment.\n\nWhen would you be available for a brief 15-minute alignment call?`;
     const url = `https://api.whatsapp.com/send?phone=${cleanDigits}&text=${encodeURIComponent(waGreeting)}`;
+    // Open before awaiting so the popup is still tied to the click
     window.open(url, '_blank', 'noopener,noreferrer');
-    showToast(`Phone saved and WhatsApp launched for ${clientName}`, 'success', 'Connected');
     setPhonePromptLead(null);
+
+    // LOGIC-002: report the real save result
+    const result = await dbService.updateLead(lead.id, { clientPhone: trimmed, phone: trimmed });
+    if (result.success) {
+      showToast(`Phone saved and WhatsApp launched for ${clientName}`, 'success', 'Connected');
+    } else {
+      showToast(`WhatsApp launched for ${clientName}, but the phone number was not saved: ${result.error || 'unknown error'}`, 'warning', 'Phone Not Saved');
+    }
   };
 
   const handleSaveGatewaySettings = async () => {

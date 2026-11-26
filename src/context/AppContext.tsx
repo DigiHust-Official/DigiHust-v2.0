@@ -62,8 +62,8 @@ interface AppContextType {
 
   // Pipeline & Project Actions
   submitLead: (leadData: Omit<Lead, 'id' | 'createdAt' | 'status' | 'submittedByUserId' | 'submittedByUserName'>) => Promise<{ success: boolean; error?: string }>;
-  updateLeadStatus: (leadId: string, newStatus: PipelineStage) => void;
-  deleteLead: (leadId: string) => void;
+  updateLeadStatus: (leadId: string, newStatus: PipelineStage) => Promise<{ success: boolean; error?: string }>;
+  deleteLead: (leadId: string) => Promise<{ success: boolean; error?: string }>;
   reviewLeadToProject: (
     leadId: string,
     groupId: GroupId,
@@ -974,7 +974,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Lead Submission
-  const submitLead = (leadData: Omit<Lead, 'id' | 'createdAt' | 'status' | 'submittedByUserId' | 'submittedByUserName'>) => {
+  const submitLead = async (leadData: Omit<Lead, 'id' | 'createdAt' | 'status' | 'submittedByUserId' | 'submittedByUserName'>) => {
     const newLead: Lead = {
       ...leadData,
       id: `lead-${Date.now()}`,
@@ -985,19 +985,50 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString()
     };
     setLeads(prev => [newLead, ...prev]);
-    return dbService.insertLead(newLead);
+    const result = await dbService.insertLead(newLead);
+    if (!result.success) {
+      // LOGIC-002: roll back the optimistic row; the caller shows the error
+      setLeads(prev => prev.filter(l => l.id !== newLead.id));
+    }
+    return result;
   };
 
-  const updateLeadStatus = (leadId: string, newStatus: PipelineStage) => {
+  const updateLeadStatus = async (leadId: string, newStatus: PipelineStage): Promise<{ success: boolean; error?: string }> => {
+    const previousStatus = leads.find(l => l.id === leadId)?.status;
     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
-    dbService.updateLead(leadId, { status: newStatus });
+    const result = await dbService.updateLead(leadId, { status: newStatus });
+    if (!result.success) {
+      // LOGIC-002: roll back and report
+      if (previousStatus !== undefined) {
+        setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: previousStatus } : l));
+      }
+      showToast(result.error || 'The inquiry status could not be saved. Please try again.', 'error', 'Update Failed');
+      return result;
+    }
     showToast(`Inquiry status updated to ${newStatus.replace('_', ' ').toUpperCase()}`, 'info', 'Status Updated');
+    return result;
   };
 
-  const deleteLead = (leadId: string) => {
+  const deleteLead = async (leadId: string): Promise<{ success: boolean; error?: string }> => {
+    const index = leads.findIndex(l => l.id === leadId);
+    const removed = index >= 0 ? leads[index] : undefined;
     setLeads(prev => prev.filter(l => l.id !== leadId));
-    dbService.deleteLead(leadId);
+    const result = await dbService.deleteLead(leadId);
+    if (!result.success) {
+      // LOGIC-002: put the row back where it was and report
+      if (removed) {
+        setLeads(prev => {
+          if (prev.some(l => l.id === leadId)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(index, next.length), 0, removed);
+          return next;
+        });
+      }
+      showToast(result.error || 'The lead could not be deleted. Please try again.', 'error', 'Delete Failed');
+      return result;
+    }
     showToast('Lead deleted from pipeline.', 'info', 'Lead Removed');
+    return result;
   };
 
   const reviewLeadToProject = (

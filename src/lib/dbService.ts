@@ -329,8 +329,9 @@ export const dbService = {
     }
   },
 
-  async updateLead(leadId: string, updates: Partial<Lead>) {
-    if (!isSupabaseConfigured || !supabase) return;
+  // LOGIC-002: returns the result; zero affected rows counts as a failure.
+  async updateLead(leadId: string, updates: Partial<Lead>): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
       const payload: Record<string, any> = {};
       if (updates.status) payload.status = updates.status;
@@ -340,18 +341,40 @@ export const dbService = {
       if (updates.brief) payload.scope_description = updates.brief;
       if (updates.suggestedGroupId) payload.target_group_id = updates.suggestedGroupId;
       if (updates.budgetEstimate !== undefined) payload.budget_range = String(updates.budgetEstimate);
-      await supabase.from('leads').update(payload).eq('id', leadId);
-    } catch (err) {
+      if (Object.keys(payload).length === 0) {
+        return { success: false, error: 'These lead fields cannot be saved to the database.' };
+      }
+      const { data, error } = await supabase.from('leads').update(payload).eq('id', leadId).select('id');
+      if (error) {
+        console.error('Failed to update lead in Supabase:', error.message);
+        return { success: false, error: error.message };
+      }
+      if (!data || data.length === 0) {
+        return { success: false, error: 'Lead not found or not permitted.' };
+      }
+      return { success: true };
+    } catch (err: any) {
       console.error('Failed to update lead in Supabase:', err);
+      return { success: false, error: err?.message || 'Network error' };
     }
   },
 
-  async deleteLead(leadId: string) {
-    if (!isSupabaseConfigured || !supabase) return;
+  // LOGIC-002: returns the result; zero affected rows counts as a failure.
+  async deleteLead(leadId: string): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
-      await supabase.from('leads').delete().eq('id', leadId);
-    } catch (err) {
+      const { data, error } = await supabase.from('leads').delete().eq('id', leadId).select('id');
+      if (error) {
+        console.error('Failed to delete lead in Supabase:', error.message);
+        return { success: false, error: error.message };
+      }
+      if (!data || data.length === 0) {
+        return { success: false, error: 'Lead not found or not permitted.' };
+      }
+      return { success: true };
+    } catch (err: any) {
       console.error('Failed to delete lead in Supabase:', err);
+      return { success: false, error: err?.message || 'Network error' };
     }
   },
 
