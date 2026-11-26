@@ -9,6 +9,7 @@ import { useApp } from '../../context/AppContext';
 import { emailService } from '../../lib/emailService';
 import { Assignment, PipelineStage, GroupId } from '../../types';
 import { PERMISSIONS, sanitizeAssignmentForUser } from '../../lib/permissions';
+import { safeUrl } from '../../lib/safeUrl';
 
 export const AssignmentWorkspace: React.FC = () => {
   const { 
@@ -408,15 +409,19 @@ export const AssignmentWorkspace: React.FC = () => {
                           </div>
                         </div>
                         {del.linkUrl && (
-                          <a
-                            href={del.linkUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center space-x-1 text-xs text-[var(--brand-teal)] hover:underline font-bold"
-                          >
-                            <span>Open Staging</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
+                          safeUrl(del.linkUrl) ? (
+                            <a
+                              href={safeUrl(del.linkUrl)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center space-x-1 text-xs text-[var(--brand-teal)] hover:underline font-bold"
+                            >
+                              <span>Open Staging</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : (
+                            <span className="text-xs text-[var(--text-muted)] font-bold break-all">{del.linkUrl}</span>
+                          )
                         )}
                       </div>
                     ))}

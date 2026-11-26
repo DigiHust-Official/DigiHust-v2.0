@@ -1,17 +1,66 @@
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 
-// Verify webhook signature (e.g. Svix for Resend / HMAC-SHA256)
-function verifyWebhookSignature(payload, signatureHeader, secret) {
-  if (!secret || !signatureHeader) return true; // Fail-permissive if no signing secret configured in dev
+// SEC-011: signatures are checked over the raw request bytes.
+export const config = { api: { bodyParser: false } };
 
-  try {
-    const expected = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-    const provided = signatureHeader.replace(/^sha256=/, '');
-    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
-  } catch (_) {
-    return false;
+const SVIX_TOLERANCE_SECONDS = 5 * 60;
+
+function safeEqual(a, b) {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+// Returns the raw body as a Buffer, or null if only a parsed body is available.
+async function readRawBody(req) {
+  if (Buffer.isBuffer(req.rawBody)) return req.rawBody;
+  if (typeof req.rawBody === 'string') return Buffer.from(req.rawBody);
+
+  if (typeof req[Symbol.asyncIterator] === 'function' && !req.readableEnded) {
+    const chunks = [];
+    for await (const chunk of req) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    }
+    if (chunks.length > 0) return Buffer.concat(chunks);
   }
+
+  if (Buffer.isBuffer(req.body)) return req.body;
+  if (typeof req.body === 'string') return Buffer.from(req.body);
+  return null;
+}
+
+// Svix (Resend): HMAC-SHA256 over `${svix-id}.${svix-timestamp}.${body}`, base64,
+// header holds space-separated `v1,<sig>` entries. Secret is `whsec_<base64 key>`.
+function verifySvix(rawBody, headers, secret) {
+  const id = headers['svix-id'];
+  const timestamp = headers['svix-timestamp'];
+  const signatures = headers['svix-signature'];
+  if (!id || !timestamp || !signatures) return false;
+
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > SVIX_TOLERANCE_SECONDS) return false;
+
+  const key = secret.startsWith('whsec_') ? Buffer.from(secret.slice(6), 'base64') : Buffer.from(secret);
+  const expected = crypto
+    .createHmac('sha256', key)
+    .update(Buffer.concat([Buffer.from(`${id}.${timestamp}.`), rawBody]))
+    .digest('base64');
+
+  return String(signatures)
+    .split(' ')
+    .some((entry) => {
+      const [version, sig] = entry.split(',');
+      return version === 'v1' && typeof sig === 'string' && safeEqual(sig, expected);
+    });
+}
+
+// Generic: `x-webhook-signature: sha256=<hex HMAC-SHA256 of the raw body>`.
+function verifyHexHmac(rawBody, header, secret) {
+  if (!header) return false;
+  const provided = String(header).replace(/^sha256=/, '');
+  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+  return safeEqual(provided, expected);
 }
 
 export default async function handler(req, res) {
@@ -20,21 +69,31 @@ export default async function handler(req, res) {
   }
 
   const secret = process.env.EMAIL_WEBHOOK_SECRET;
-  const signature = req.headers['svix-signature'] || req.headers['x-webhook-signature'] || '';
-
-  let rawBody = req.body;
-  if (typeof rawBody !== 'string') {
-    rawBody = JSON.stringify(rawBody);
+  if (!secret) {
+    // SEC-011: fail closed when not configured.
+    return res.status(500).json({ error: 'Webhook not configured' });
   }
 
-  if (secret && !verifyWebhookSignature(rawBody, signature, secret)) {
+  const rawBody = await readRawBody(req);
+  if (!rawBody) {
+    return res.status(400).json({ error: 'Missing request body' });
+  }
+
+  const verified = req.headers['svix-signature']
+    ? verifySvix(rawBody, req.headers, secret)
+    : verifyHexHmac(rawBody, req.headers['x-webhook-signature'], secret);
+
+  if (!verified) {
     return res.status(401).json({ error: 'Invalid webhook signature' });
   }
 
   let event = {};
   try {
-    event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    event = JSON.parse(rawBody.toString('utf8'));
   } catch (_) {
+    return res.status(400).json({ error: 'Invalid JSON payload' });
+  }
+  if (!event || typeof event !== 'object') {
     return res.status(400).json({ error: 'Invalid JSON payload' });
   }
 

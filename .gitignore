@@ -152,3 +152,8 @@ vite.config.ts.timestamp-*
 CLAUDE.md
 docs/ui-changes/
 .claude/
+/audit/
+
+# Supabase local/CLI state and production schema snapshots (never commit)
+supabase/.temp/
+supabase/snapshots/

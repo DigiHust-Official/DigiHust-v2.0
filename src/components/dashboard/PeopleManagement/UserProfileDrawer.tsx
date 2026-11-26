@@ -69,6 +69,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
   const [editShortInfo, setEditShortInfo] = useState('');
   const [editPortfolioUrl, setEditPortfolioUrl] = useState('');
   const [editPortfolioError, setEditPortfolioError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const drawerFileInputRef = React.useRef<HTMLInputElement>(null);
 
   // Status Change State
@@ -119,13 +120,15 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
     setIsEditing(true);
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
+    if (isSavingEdit) return;
     if (!isValidPortfolioUrl(editPortfolioUrl)) {
       setEditPortfolioError('Must be a valid https:// link');
       document.getElementById('drawer-portfolio-url')?.focus();
       return;
     }
-    updateUserProfile(user.id, {
+    setIsSavingEdit(true);
+    const result = await updateUserProfile(user.id, {
       shortInfo: editShortInfo.trim(),
       portfolioUrl: editPortfolioUrl.trim(),
       title: editTitle,
@@ -135,6 +138,21 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
       phone: editPhone,
       avatarUrl: editAvatarUrl || user.avatarUrl,
     });
+    setIsSavingEdit(false);
+    if (!result.success) {
+      // LOGIC-002: keep the editor open so the input can be fixed and retried
+      const err = result.error || '';
+      if (err.includes('users_portfolio_url_https_chk')) {
+        setEditPortfolioError('Must be a valid https:// link');
+        document.getElementById('drawer-portfolio-url')?.focus();
+        showToast('Must be a valid https:// link', 'error', 'Save Failed');
+      } else if (err.includes('users_short_info_len_chk')) {
+        showToast(`Short info must be 1–${SHORT_INFO_MAX} characters.`, 'error', 'Save Failed');
+      } else {
+        showToast(err || 'Profile could not be saved. Please try again.', 'error', 'Save Failed');
+      }
+      return;
+    }
     setIsEditing(false);
     showToast('Profile details updated successfully!', 'success');
   };
@@ -484,9 +502,11 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                       </button>
                       <button
                         onClick={saveEdit}
-                        className="px-4 py-1.5 rounded-lg bg-[var(--brand-teal)] text-white font-bold text-xs"
+                        disabled={isSavingEdit}
+                        aria-busy={isSavingEdit}
+                        className="px-4 py-1.5 rounded-lg bg-[var(--brand-teal)] text-white font-bold text-xs disabled:opacity-60"
                       >
-                        Save Changes
+                        {isSavingEdit ? 'Saving…' : 'Save Changes'}
                       </button>
                     </div>
                   </div>
