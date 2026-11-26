@@ -13,6 +13,7 @@ import { UserRoleTier } from '../../types';
 import { PERMISSIONS } from '../../lib/permissions';
 import { compressAvatarFile } from '../../lib/utils';
 import { dbService } from '../../lib/dbService';
+import { CloudSyncBanner } from './CloudSyncBanner';
 import logoImg from '../../assets/logo.png';
 
 interface NavItem {
@@ -40,15 +41,22 @@ export const PRESET_AVATARS = [
 
 export const SHORT_INFO_MAX = 90;
 
-/** Empty is allowed (field is optional); otherwise must parse as an https:// URL. */
+export const PORTFOLIO_URL_MAX = 500;
+export const PORTFOLIO_URL_ERROR = 'Must be a valid https:// link, e.g. https://your-site.com';
+
+/**
+ * Same rule as the DB constraint users_portfolio_url_https_chk
+ * (supabase/migrations/20261126000000_user_profile_fields.sql) — keep in sync.
+ * https + real domain (at least one dot), optional port and path, no spaces or < > " '.
+ */
+const PORTFOLIO_URL_RE =
+  /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?(\/[^\s<>"']*)?$/i;
+
+/** Empty is allowed (field is optional); otherwise must match the DB https rule. */
 export const isValidPortfolioUrl = (value: string): boolean => {
   const v = value.trim();
   if (!v) return true;
-  try {
-    return new URL(v).protocol === 'https:';
-  } catch {
-    return false;
-  }
+  return v.length <= PORTFOLIO_URL_MAX && PORTFOLIO_URL_RE.test(v);
 };
 
 export const PortalNavbar: React.FC = () => {
@@ -76,6 +84,7 @@ export const PortalNavbar: React.FC = () => {
   const [profileShortInfo, setProfileShortInfo] = useState(currentUser?.shortInfo || '');
   const [profilePortfolioUrl, setProfilePortfolioUrl] = useState(currentUser?.portfolioUrl || '');
   const [portfolioUrlError, setPortfolioUrlError] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
   const portfolioInputRef = useRef<HTMLInputElement>(null);
 
   // Keep state in sync with currentUser when it updates
@@ -675,14 +684,16 @@ export const PortalNavbar: React.FC = () => {
             {/* Modal Body (Scrollable) */}
             <form
               id="edit-profile-form"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
+                if (profileSaving) return;
                 if (!isValidPortfolioUrl(profilePortfolioUrl)) {
-                  setPortfolioUrlError('Must be a valid https:// link');
+                  setPortfolioUrlError(PORTFOLIO_URL_ERROR);
                   portfolioInputRef.current?.focus();
                   return;
                 }
-                updateUserProfile(currentUser.id, {
+                setProfileSaving(true);
+                const result = await updateUserProfile(currentUser.id, {
                   name: profileName,
                   title: profileTitle,
                   avatarUrl: profileAvatarUrl || currentUser.avatarUrl,
@@ -691,6 +702,21 @@ export const PortalNavbar: React.FC = () => {
                   shortInfo: profileShortInfo.trim(),
                   portfolioUrl: profilePortfolioUrl.trim(),
                 });
+                setProfileSaving(false);
+                if (!result.success) {
+                  // Keep the modal open so the member can fix the input and retry
+                  const err = result.error || '';
+                  if (err.includes('users_portfolio_url_https_chk')) {
+                    setPortfolioUrlError(PORTFOLIO_URL_ERROR);
+                    portfolioInputRef.current?.focus();
+                    showToast(PORTFOLIO_URL_ERROR, 'error', 'Save Failed');
+                  } else if (err.includes('users_short_info_len_chk')) {
+                    showToast(`Short info must be 1–${SHORT_INFO_MAX} characters.`, 'error', 'Save Failed');
+                  } else {
+                    showToast(err || 'Your profile could not be saved. Please try again.', 'error', 'Save Failed');
+                  }
+                  return;
+                }
                 setEditProfileOpen(false);
                 showToast('Your profile and avatar picture have been updated!', 'success', 'Profile Saved');
               }}
@@ -891,12 +917,13 @@ export const PortalNavbar: React.FC = () => {
                     type="text"
                     inputMode="url"
                     autoComplete="url"
+                    maxLength={PORTFOLIO_URL_MAX}
                     value={profilePortfolioUrl}
                     onChange={(e) => {
                       setProfilePortfolioUrl(e.target.value);
                       if (portfolioUrlError && isValidPortfolioUrl(e.target.value)) setPortfolioUrlError(null);
                     }}
-                    onBlur={() => setPortfolioUrlError(isValidPortfolioUrl(profilePortfolioUrl) ? null : 'Must be a valid https:// link')}
+                    onBlur={() => setPortfolioUrlError(isValidPortfolioUrl(profilePortfolioUrl) ? null : PORTFOLIO_URL_ERROR)}
                     placeholder="https://your-portfolio.com (optional)"
                     aria-invalid={!!portfolioUrlError}
                     aria-describedby={portfolioUrlError ? 'profile-portfolio-url-error' : undefined}
@@ -939,9 +966,11 @@ export const PortalNavbar: React.FC = () => {
               <button
                 type="submit"
                 form="edit-profile-form"
-                className="px-6 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md cursor-pointer transition-all"
+                disabled={profileSaving}
+                aria-busy={profileSaving}
+                className="px-6 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md cursor-pointer transition-all disabled:opacity-60 disabled:cursor-wait"
               >
-                Save Profile
+                {profileSaving ? 'Saving…' : 'Save Profile'}
               </button>
             </div>
 
@@ -949,6 +978,7 @@ export const PortalNavbar: React.FC = () => {
         </div>,
         document.body
       )}
+      <CloudSyncBanner className="max-w-7xl mx-auto mt-2" />
     </nav>
   );
 };

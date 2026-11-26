@@ -1,38 +1,61 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { verifyMailboxSmtp } from './server/emailVerifier.js';
-import { sendWhatsAppNotification } from './server/whatsappNotifier.js';
+import { checkEmailAddress } from './server/emailVerifier.js';
+import { sendWhatsAppNotification, buildSafeLead } from './server/whatsappNotifier.js';
+import { sendNotificationEmail, buildSafeEmailRequest } from './server/emailNotifier.js';
+
+// Dev-only CORS: allow localhost / loopback origins only (any port).
+const LOCAL_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
+
+function setLocalCors(req, res) {
+  const origin = req.headers.origin;
+  if (origin && LOCAL_ORIGIN_RE.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+  res.setHeader('Vary', 'Origin');
+}
+
+// SEC-006: reject requests from non-local origins (same rule as api/_lib/auth.js, localhost only).
+function rejectForeignOrigin(req, res) {
+  const origin = req.headers.origin;
+  if (origin && !LOCAL_ORIGIN_RE.test(origin)) {
+    res.statusCode = 403;
+    res.end(JSON.stringify({ success: false, error: 'Forbidden' }));
+    return true;
+  }
+  return false;
+}
 
 function serverApiPlugin() {
   return {
     name: 'server-api-middleware',
     configureServer(server) {
+      // Dev only: give the server/* helpers the non-VITE_ values from .env (shell values win)
+      const fileEnv = loadEnv(server.config.mode, process.cwd(), '');
+      for (const [key, value] of Object.entries(fileEnv)) {
+        if (process.env[key] === undefined) process.env[key] = value;
+      }
+
       server.middlewares.use(async (req, res, next) => {
         if (req.url && req.url.startsWith('/api/verify-email')) {
           try {
             const url = new URL(req.url, 'http://localhost:3000');
-            const email = url.searchParams.get('email');
             res.setHeader('Content-Type', 'application/json');
-            res.setHeader('Access-Control-Allow-Origin', '*');
+            setLocalCors(req, res);
+            if (rejectForeignOrigin(req, res)) return;
 
-            if (!email) {
-              res.statusCode = 400;
-              res.end(JSON.stringify({ exists: false, reason: 'missing_email', message: 'Email query parameter missing.' }));
-              return;
-            }
-
-            const result = await verifyMailboxSmtp(email);
-            res.statusCode = 200;
-            res.end(JSON.stringify(result));
+            const { status, body } = await checkEmailAddress(url.searchParams.get('email'));
+            res.statusCode = status;
+            res.end(JSON.stringify(body));
           } catch (err) {
-            res.statusCode = 200;
-            res.end(JSON.stringify({ exists: true, reason: 'middleware_error_fail_open', details: err?.message }));
+            res.statusCode = 503;
+            res.end(JSON.stringify({ reason: 'unavailable' }));
           }
         } else if (req.url && req.url.startsWith('/api/send-whatsapp')) {
           res.setHeader('Content-Type', 'application/json');
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
+          setLocalCors(req, res);
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
           res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
           if (req.method === 'OPTIONS') {
@@ -40,6 +63,12 @@ function serverApiPlugin() {
             res.end();
             return;
           }
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ error: 'Method not allowed' }));
+            return;
+          }
+          if (rejectForeignOrigin(req, res)) return;
 
           let body = '';
           req.on('data', (chunk) => {
@@ -47,23 +76,62 @@ function serverApiPlugin() {
           });
           req.on('end', async () => {
             try {
-              let leadData = body ? JSON.parse(body) : {};
-              if (!leadData || (!leadData.name && !leadData.email)) {
-                const url = new URL(req.url, 'http://localhost:3000');
-                leadData = {
-                  name: url.searchParams.get('name'),
-                  email: url.searchParams.get('email'),
-                  company: url.searchParams.get('company'),
-                  description: url.searchParams.get('description'),
-                };
+              // SEC-006: same validation as api/send-whatsapp.js; respond with { success } only
+              const leadData = buildSafeLead(body ? JSON.parse(body) : null);
+              if (!leadData) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ success: false, error: 'Missing or invalid fields: name, email.' }));
+                return;
               }
               const result = await sendWhatsAppNotification(leadData);
               res.statusCode = 200;
-              res.end(JSON.stringify(result));
+              res.end(JSON.stringify({ success: Boolean(result.success) }));
             } catch (err) {
-              console.error('[Vite Dev Server] WhatsApp API error:', err);
+              console.error('[Vite Dev Server] WhatsApp API error:', err?.message);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
+            }
+          });
+        } else if (req.url && req.url.startsWith('/api/send-email')) {
+          // SEC-012: same validation as api/send-email.js; respond with { success } only
+          res.setHeader('Content-Type', 'application/json');
+          setLocalCors(req, res);
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+          if (req.method === 'OPTIONS') {
+            res.statusCode = 200;
+            res.end();
+            return;
+          }
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ error: 'Method not allowed' }));
+            return;
+          }
+          if (rejectForeignOrigin(req, res)) return;
+
+          let body = '';
+          req.on('data', (chunk) => {
+            body += chunk;
+          });
+          req.on('end', async () => {
+            try {
+              let parsed = null;
+              try { parsed = body ? JSON.parse(body) : null; } catch (_) {}
+              const safe = buildSafeEmailRequest(parsed);
+              if (!safe) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ success: false, error: 'Missing or invalid fields.' }));
+                return;
+              }
+              const result = await sendNotificationEmail(safe, { origin: req.headers.origin });
               res.statusCode = 200;
-              res.end(JSON.stringify({ success: true, reason: 'middleware_fail_open', details: err?.message }));
+              res.end(JSON.stringify({ success: Boolean(result.success) }));
+            } catch (err) {
+              console.error('[Vite Dev Server] Email API error:', err?.message);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
             }
           });
         } else {
@@ -86,6 +154,7 @@ export default defineConfig({
   server: {
     port: 3000,
     open: false,
+    cors: { origin: LOCAL_ORIGIN_RE },
   },
   build: {
     sourcemap: false, // S12: No .map files in production
