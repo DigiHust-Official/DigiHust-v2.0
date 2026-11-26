@@ -1,3 +1,15 @@
+# audit (private, public repo)
+audit/
+
+# env files
+.env
+.env.*
+!.env.example
+
+# supabase local
+supabase/.temp
+supabase/snapshots/
+
 # Logs
 logs
 *.log
