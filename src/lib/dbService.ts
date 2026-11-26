@@ -379,10 +379,11 @@ export const dbService = {
   },
 
   // ── 4. Projects CRUD ──
-  async upsertProject(project: Project) {
-    if (!isSupabaseConfigured || !supabase) return;
+  // LOGIC-002: returns the result; zero affected rows counts as a failure.
+  async upsertProject(project: Project): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
-      await supabase.from('projects').upsert({
+      const { data, error } = await supabase.from('projects').upsert({
         id: project.id,
         lead_id: project.leadId,
         title: project.title,
@@ -402,18 +403,37 @@ export const dbService = {
         completed_date: project.completedAt ? project.completedAt.split('T')[0] : null,
         deliverables: project.deliverables || [],
         updated_at: new Date().toISOString()
-      });
-    } catch (err) {
+      }).select('id');
+      if (error) {
+        console.error('Failed to upsert project in Supabase:', error.message);
+        return { success: false, error: error.message };
+      }
+      if (!data || data.length === 0) {
+        return { success: false, error: 'Project could not be saved (not permitted).' };
+      }
+      return { success: true };
+    } catch (err: any) {
       console.error('Failed to upsert project in Supabase:', err);
+      return { success: false, error: err?.message || 'Network error' };
     }
   },
 
-  async deleteProject(projectId: string) {
-    if (!isSupabaseConfigured || !supabase) return;
+  // LOGIC-002: returns the result; zero affected rows counts as a failure.
+  async deleteProject(projectId: string): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
-      await supabase.from('projects').delete().eq('id', projectId);
-    } catch (err) {
+      const { data, error } = await supabase.from('projects').delete().eq('id', projectId).select('id');
+      if (error) {
+        console.error('Failed to delete project in Supabase:', error.message);
+        return { success: false, error: error.message };
+      }
+      if (!data || data.length === 0) {
+        return { success: false, error: 'Project not found or not permitted.' };
+      }
+      return { success: true };
+    } catch (err: any) {
       console.error('Failed to delete project in Supabase:', err);
+      return { success: false, error: err?.message || 'Network error' };
     }
   },
 

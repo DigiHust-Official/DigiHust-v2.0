@@ -69,6 +69,7 @@ export const InboundLeadsManager: React.FC = () => {
   const [splitMgmt, setSplitMgmt] = useState<number>(20);
   const [splitLeader, setSplitLeader] = useState<number>(10);
   const [splitFreelancer, setSplitFreelancer] = useState<number>(70);
+  const [isConverting, setIsConverting] = useState<boolean>(false);
 
   // Delete Confirmation State
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -301,9 +302,11 @@ export const InboundLeadsManager: React.FC = () => {
     setSplitFreelancer(70);
   };
 
-  const handleConfirmConvert = () => {
-    if (!convertingLead) return;
-    reviewLeadToProject(
+  const handleConfirmConvert = async () => {
+    if (!convertingLead || isConverting) return;
+    setIsConverting(true);
+    // LOGIC-002: keep the modal open if the project was not saved (the context shows the error)
+    const result = await reviewLeadToProject(
       convertingLead.id,
       targetSquad,
       assignedLeaderId,
@@ -315,7 +318,8 @@ export const InboundLeadsManager: React.FC = () => {
       splitLeader,
       splitFreelancer
     );
-    setConvertingLead(null);
+    setIsConverting(false);
+    if (result.success) setConvertingLead(null);
   };
 
   const renderStatusBadge = (rawStatus: string, leadId: string) => {
@@ -1057,10 +1061,11 @@ export const InboundLeadsManager: React.FC = () => {
                 </button>
                 <button
                   onClick={handleConfirmConvert}
-                  className="px-5 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold transition-all shadow-md flex items-center space-x-2 cursor-pointer"
+                  disabled={isConverting}
+                  className="px-5 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold transition-all shadow-md flex items-center space-x-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Launch Sprint in Workspace</span>
+                  <span>{isConverting ? 'Launching…' : 'Launch Sprint in Workspace'}</span>
                 </button>
               </div>
             </motion.div>

@@ -75,11 +75,11 @@ interface AppContextType {
     splitMgmtPct: number,
     splitLeaderPct: number,
     splitFreelancerPct: number
-  ) => void;
-  assignProjectTeam: (projectId: string, assignments: ProjectAssignment[]) => void;
-  updateProjectStatus: (projectId: string, newStatus: PipelineStage) => void;
-  deleteProject: (projectId: string) => void;
-  addDeliverable: (projectId: string, title: string, linkUrl?: string, notes?: string) => void;
+  ) => Promise<{ success: boolean; error?: string }>;
+  assignProjectTeam: (projectId: string, assignments: ProjectAssignment[]) => Promise<{ success: boolean; error?: string }>;
+  updateProjectStatus: (projectId: string, newStatus: PipelineStage) => Promise<{ success: boolean; error?: string }>;
+  deleteProject: (projectId: string) => Promise<{ success: boolean; error?: string }>;
+  addDeliverable: (projectId: string, title: string, linkUrl?: string, notes?: string) => Promise<{ success: boolean; error?: string }>;
   addComment: (projectId: string, text: string) => void;
   releaseProjectPayout: (projectId: string) => void;
 
@@ -1031,7 +1031,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return result;
   };
 
-  const reviewLeadToProject = (
+  const reviewLeadToProject = async (
     leadId: string,
     groupId: GroupId,
     assignedLeaderId: string,
@@ -1042,9 +1042,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     splitMgmtPct: number,
     splitLeaderPct: number,
     splitFreelancerPct: number
-  ) => {
+  ): Promise<{ success: boolean; error?: string }> => {
     const lead = leads.find(l => l.id === leadId);
-    if (!lead) return;
+    if (!lead) {
+      showToast('This lead no longer exists. Refresh and try again.', 'error', 'Conversion Failed');
+      return { success: false, error: 'Lead not found.' };
+    }
+    const previousLeadStatus = lead.status;
 
     const leader = users.find(u => u.id === assignedLeaderId);
     const netRevenue = totalValue - externalFee;
@@ -1077,45 +1081,90 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     setProjects(prev => [newProject, ...prev]);
     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: 'assigned' } : l));
-    dbService.upsertProject(newProject);
-    dbService.updateLead(leadId, { status: 'assigned' });
+
+    const projectResult = await dbService.upsertProject(newProject);
+    if (!projectResult.success) {
+      // LOGIC-002: nothing was saved; undo both optimistic changes and report
+      setProjects(prev => prev.filter(p => p.id !== newProject.id));
+      setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: previousLeadStatus } : l));
+      showToast(projectResult.error || 'The project could not be created. Please try again.', 'error', 'Conversion Failed');
+      return projectResult;
+    }
+
+    const leadResult = await dbService.updateLead(leadId, { status: 'assigned' });
+    if (!leadResult.success) {
+      // LOGIC-002: the project is saved; only the lead status is rolled back
+      setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: previousLeadStatus } : l));
+      showToast('The project was created, but the lead status could not be updated. Set it to "Converted to Sprint" manually.', 'warning', 'Lead Not Updated');
+    }
+    return { success: true };
   };
 
-  const assignProjectTeam = (projectId: string, projectAssignments: ProjectAssignment[]) => {
-    setProjects(prev => prev.map(p => {
-      if (p.id === projectId) {
-        const updated = {
-          ...p,
-          assignments: projectAssignments,
-          status: 'in_progress' as PipelineStage
-        };
-        dbService.upsertProject(updated);
-        return updated;
-      }
-      return p;
-    }));
+  // LOGIC-002: optimistic project change, awaited save, rollback + error toast on failure.
+  // The saved row is built outside the state updater (updaters stay side-effect free).
+  const persistProjectChange = async (
+    projectId: string,
+    change: (p: Project) => Project,
+    errorTitle: string,
+    errorMessage: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    const previous = projects.find(p => p.id === projectId);
+    if (!previous) {
+      showToast('This project no longer exists. Refresh and try again.', 'error', errorTitle);
+      return { success: false, error: 'Project not found.' };
+    }
+    const updated = change(previous);
+    setProjects(prev => prev.map(p => (p.id === projectId ? updated : p)));
+    const result = await dbService.upsertProject(updated);
+    if (!result.success) {
+      // Roll back only if nothing replaced this project in the meantime
+      setProjects(prev => prev.map(p => (p === updated ? previous : p)));
+      showToast(result.error || errorMessage, 'error', errorTitle);
+    }
+    return result;
   };
 
-  const updateProjectStatus = (projectId: string, newStatus: PipelineStage) => {
-    setProjects(prev => prev.map(p => {
-      if (p.id === projectId) {
-        const updated = {
-          ...p,
-          status: newStatus,
-          completedAt: newStatus === 'completed' ? new Date().toISOString() : p.completedAt,
-          paidAt: newStatus === 'paid' ? new Date().toISOString() : p.paidAt
-        };
-        dbService.upsertProject(updated);
-        return updated;
-      }
-      return p;
-    }));
-  };
+  const assignProjectTeam = (projectId: string, projectAssignments: ProjectAssignment[]) =>
+    persistProjectChange(
+      projectId,
+      p => ({ ...p, assignments: projectAssignments, status: 'in_progress' as PipelineStage }),
+      'Team Not Saved',
+      'The project team could not be saved. Please try again.'
+    );
 
-  const deleteProject = (projectId: string) => {
+  const updateProjectStatus = (projectId: string, newStatus: PipelineStage) =>
+    persistProjectChange(
+      projectId,
+      p => ({
+        ...p,
+        status: newStatus,
+        completedAt: newStatus === 'completed' ? new Date().toISOString() : p.completedAt,
+        paidAt: newStatus === 'paid' ? new Date().toISOString() : p.paidAt
+      }),
+      'Update Failed',
+      'The project status could not be saved. Please try again.'
+    );
+
+  const deleteProject = async (projectId: string): Promise<{ success: boolean; error?: string }> => {
+    const index = projects.findIndex(p => p.id === projectId);
+    const removed = index >= 0 ? projects[index] : undefined;
     setProjects(prev => prev.filter(p => p.id !== projectId));
-    dbService.deleteProject(projectId);
+    const result = await dbService.deleteProject(projectId);
+    if (!result.success) {
+      // LOGIC-002: put the project back where it was and report
+      if (removed) {
+        setProjects(prev => {
+          if (prev.some(p => p.id === projectId)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(index, next.length), 0, removed);
+          return next;
+        });
+      }
+      showToast(result.error || 'The project could not be deleted. Please try again.', 'error', 'Delete Failed');
+      return result;
+    }
     showToast('Project removed from delivery ledger.', 'info', 'Project Deleted');
+    return result;
   };
 
   const addDeliverable = (projectId: string, title: string, linkUrl?: string, notes?: string) => {
@@ -1130,14 +1179,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       notes
     };
 
-    setProjects(prev => prev.map(p => {
-      if (p.id === projectId) {
-        const updated = { ...p, deliverables: [newDeliverable, ...p.deliverables] };
-        dbService.upsertProject(updated);
-        return updated;
-      }
-      return p;
-    }));
+    return persistProjectChange(
+      projectId,
+      p => ({ ...p, deliverables: [newDeliverable, ...p.deliverables] }),
+      'Deliverable Not Saved',
+      'The deliverable could not be saved. Please try again.'
+    );
   };
 
   const addComment = (projectId: string, text: string) => {
