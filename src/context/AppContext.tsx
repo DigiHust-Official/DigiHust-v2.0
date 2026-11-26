@@ -39,6 +39,10 @@ interface AppContextType {
   siteContent: SiteContent;
   auditLogs: SecurityAuditLog[];
 
+  // Cloud sync state (LOGIC-009)
+  cloudSyncStatus: CloudSyncStatus;
+  retryCloudSync: () => void;
+
   // Real Auth Actions (Production Authenticator)
   loginWithMemberId: (memberIdOrEmail: string, password?: string) => { success: boolean; error?: string };
   loginWithSupabaseSession: (identifier: string) => { success: boolean; error?: string };
@@ -152,6 +156,12 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'digihust_clean_v6';
 
+// LOGIC-009: demo seed records (users, announcements, audit logs) only in dev builds.
+// Production starts empty until the cloud data loads.
+const DEV_SEED = import.meta.env.DEV;
+
+export type CloudSyncStatus = 'syncing' | 'ok' | 'error';
+
 // Helper to guarantee every item in any CMS array has a distinct, unique ID and default case studies are preserved
 export const sanitizeSiteContent = (raw: SiteContent | null | undefined): SiteContent => {
   const content = raw ? { ...raw } : { ...DEFAULT_SITE_CONTENT };
@@ -200,12 +210,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // Load initial state from local storage if available
   const [users, setUsers] = useState<User[]>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_users`);
-    return saved ? JSON.parse(saved) : INITIAL_USERS;
+    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_USERS : []);
   });
 
   const [currentUser, setCurrentUser] = useState<User>(() => {
     const savedUser = localStorage.getItem(`${LOCAL_STORAGE_KEY}_current_user`);
-    if (savedUser) return JSON.parse(savedUser);
+    if (savedUser && savedUser !== 'undefined') return JSON.parse(savedUser);
     return users.find(u => u.roleTier === 'ceo' || u.isCeoMaster) || users[0];
   });
 
@@ -238,7 +248,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [announcements, setAnnouncements] = useState<Announcement[]>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_announcements`);
-    return saved ? JSON.parse(saved) : INITIAL_ANNOUNCEMENTS;
+    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_ANNOUNCEMENTS : []);
   });
 
   const [payouts, setPayouts] = useState<Payout[]>(() => {
@@ -263,8 +273,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_audit_logs`);
-    return saved ? JSON.parse(saved) : INITIAL_AUDIT_LOGS;
+    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_AUDIT_LOGS : []);
   });
+
+  // LOGIC-009: result of the last cloud fetch, so the portal can show "can't sync" + retry.
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(
+    isSupabaseConfigured ? 'syncing' : 'ok'
+  );
+  const syncCloudDataRef = useRef<(() => Promise<void>) | null>(null);
 
   // ── GLOBAL CUSTOM TOAST NOTIFICATION SYSTEM ─────────────────────────────────
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -329,14 +345,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     // RULE: Cloud Supabase is the single source of truth. Local localStorage is
     //       only a display cache. We NEVER push localStorage back to cloud because
     //       that would resurrect deleted members and override real cloud changes.
+    // LOGIC-009: a table that loaded replaces state even when empty; a table that
+    // failed keeps the local cache and marks the sync as failed (retry in the portal).
     const syncCloudData = async () => {
       if (!isSupabaseConfigured || !supabase) return;
       try {
         const cloudData = await dbService.fetchInitialData();
-        if (!cloudData) return;
+        if (!cloudData) {
+          setCloudSyncStatus('error');
+          return;
+        }
 
         // 1. USERS — Cloud is authoritative. Update state from cloud.
-        if (cloudData.users && cloudData.users.length > 0) {
+        if (cloudData.users) {
           setUsers(cloudData.users);
           syncIdCounter(cloudData.users);
           // Migrate any Base64 avatars to Supabase Storage in background
@@ -353,27 +374,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         // 2. LEADS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.leads && cloudData.leads.length > 0) {
+        if (cloudData.leads) {
           setLeads(cloudData.leads);
         }
 
         // 3. PROJECTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.projects && cloudData.projects.length > 0) {
+        if (cloudData.projects) {
           setProjects(cloudData.projects);
         }
 
         // 4. ASSIGNMENTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.assignments && cloudData.assignments.length > 0) {
+        if (cloudData.assignments) {
           setAssignments(cloudData.assignments);
         }
 
         // 5. CERTIFICATES — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.certificates && cloudData.certificates.length > 0) {
+        if (cloudData.certificates) {
           setCertificates(cloudData.certificates);
         }
 
         // 6. ANNOUNCEMENTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.announcements && cloudData.announcements.length > 0) {
+        if (cloudData.announcements) {
           setAnnouncements(cloudData.announcements);
         }
 
@@ -386,17 +407,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         // 8. AUDIT LOGS — Cloud authoritative
-        if (cloudData.auditLogs && cloudData.auditLogs.length > 0) {
+        if (cloudData.auditLogs) {
           setAuditLogs(cloudData.auditLogs);
         }
 
         // 9. PAYOUTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.payouts && cloudData.payouts.length > 0) {
+        if (cloudData.payouts) {
           setPayouts(cloudData.payouts);
         }
 
         // 10. APPLICANTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.applicants && cloudData.applicants.length > 0) {
+        if (cloudData.applicants) {
           setApplicants(cloudData.applicants);
         }
 
@@ -404,10 +425,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (cloudData.settings) {
           setSettings(cloudData.settings);
         }
+
+        setCloudSyncStatus(cloudData.failed.length > 0 ? 'error' : 'ok');
       } catch (err) {
         console.warn('Cloud sync failed, using local cache fallback:', err);
+        setCloudSyncStatus('error');
       }
     };
+    syncCloudDataRef.current = syncCloudData;
 
     // Initial mount sync
     syncCloudData();
@@ -441,8 +466,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [users]);
 
   useEffect(() => {
+    // LOGIC-009: with no seed users, currentUser can be undefined before login.
+    if (!currentUser) return;
     safeSetItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(currentUser));
   }, [currentUser]);
+
+  const retryCloudSync = useCallback(() => {
+    if (!syncCloudDataRef.current) return;
+    setCloudSyncStatus('syncing');
+    syncCloudDataRef.current();
+  }, []);
 
   useEffect(() => {
     safeSetItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(isAuthenticated));
@@ -2362,6 +2395,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const resetToDefaultData = () => {
+    if (!DEV_SEED) return; // LOGIC-009: never load demo data in production
     setUsers(INITIAL_USERS);
     setCurrentUser(INITIAL_USERS[0]);
     setIsAuthenticated(true);
@@ -2395,6 +2429,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         settings,
         siteContent,
         auditLogs,
+        cloudSyncStatus,
+        retryCloudSync,
 
         // Auth
         loginWithMemberId,

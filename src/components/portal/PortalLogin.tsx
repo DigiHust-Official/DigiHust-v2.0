@@ -5,6 +5,7 @@ import { Shield, ShieldCheck, ArrowRight, Lock, User as UserIcon, Bell, AlertCir
 import { useApp } from '../../context/AppContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { SEOHead } from '../seo/SEOHead';
+import { CloudSyncBanner } from './CloudSyncBanner';
 import logoImg from '../../assets/logo.png';
 
 export const PortalLogin: React.FC = () => {
@@ -381,6 +382,8 @@ export const PortalLogin: React.FC = () => {
                 <strong className="text-[var(--text-heading)]">Account Security Upgrade:</strong> We upgraded account security. Sign in with your usual password, or use &ldquo;Forgot password&rdquo; and we&apos;ll email you a link.
               </p>
             </div>
+
+            <CloudSyncBanner className="mb-5" />
 
             {errorMessage && (
               <div className="mb-5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">

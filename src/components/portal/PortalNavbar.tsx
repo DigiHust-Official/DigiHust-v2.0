@@ -13,6 +13,7 @@ import { UserRoleTier } from '../../types';
 import { PERMISSIONS } from '../../lib/permissions';
 import { compressAvatarFile } from '../../lib/utils';
 import { dbService } from '../../lib/dbService';
+import { CloudSyncBanner } from './CloudSyncBanner';
 import logoImg from '../../assets/logo.png';
 
 interface NavItem {
@@ -977,6 +978,7 @@ export const PortalNavbar: React.FC = () => {
         </div>,
         document.body
       )}
+      <CloudSyncBanner className="max-w-7xl mx-auto mt-2" />
     </nav>
   );
 };

@@ -45,21 +45,47 @@ export const dbService = {
         supabase.from('settings').select('*').eq('id', 'global').single()
       ]);
 
+      // LOGIC-009: a failed table is `null` and listed in `failed` (caller keeps its cache);
+      // a successful but empty table is `[]` (caller replaces its cache).
+      const failed: string[] = [];
+      const list = <T,>(table: string, res: { data: any[] | null; error: any }, map: (row: any) => T): T[] | null => {
+        if (res.error) {
+          console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
+          failed.push(table);
+          return null;
+        }
+        return (res.data || []).map((row) => map(row));
+      };
+      // Single-row reads: a missing row (PGRST116) is not a failure, the caller keeps its defaults.
+      const single = (table: string, res: { data: any; error: any }): any | null => {
+        if (res.error) {
+          if (res.error.code !== 'PGRST116') {
+            console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
+            failed.push(table);
+          }
+          return null;
+        }
+        return res.data;
+      };
+      const cmsRow = single('site_content', cmsRes);
+      const settingsRow = single('settings', settingsRes);
+
       return {
-        users: usersRes.data ? usersRes.data.map(mapUserFromDb) : null,
-        leads: leadsRes.data ? leadsRes.data.map(mapLeadFromDb) : null,
-        projects: projectsRes.data ? projectsRes.data.map(mapProjectFromDb) : null,
-        assignments: assignmentsRes.data ? assignmentsRes.data.map(mapAssignmentFromDb) : null,
-        certificates: certsRes.data ? certsRes.data.map(mapCertFromDb) : null,
-        announcements: announcementsRes.data ? announcementsRes.data.map(mapAnnouncementFromDb) : null,
-        siteContent: cmsRes.data?.data as SiteContent | null,
-        auditLogs: auditsRes.data ? (auditsRes.data as SecurityAuditLog[]) : null,
-        payouts: payoutsRes.data ? payoutsRes.data.map(mapPayoutFromDb) : null,
-        applicants: applicantsRes.data ? applicantsRes.data.map(mapApplicantFromDb) : null,
-        settings: settingsRes.data ? mapSettingsFromDb(settingsRes.data) : null,
+        users: list('users', usersRes, mapUserFromDb),
+        leads: list('leads', leadsRes, mapLeadFromDb),
+        projects: list('projects', projectsRes, mapProjectFromDb),
+        assignments: list('assignments', assignmentsRes, mapAssignmentFromDb),
+        certificates: list('certificates', certsRes, mapCertFromDb),
+        announcements: list('announcements', announcementsRes, mapAnnouncementFromDb),
+        siteContent: (cmsRow?.data ?? null) as SiteContent | null,
+        auditLogs: list('audit_logs', auditsRes, (row) => row as SecurityAuditLog),
+        payouts: list('payouts', payoutsRes, mapPayoutFromDb),
+        applicants: list('applicants', applicantsRes, mapApplicantFromDb),
+        settings: settingsRow ? mapSettingsFromDb(settingsRow) : null,
+        failed,
       };
     } catch (err) {
-      console.warn('Supabase fetch failed, falling back to local store:', err);
+      console.warn('Supabase fetch failed, keeping local cache:', err);
       return null;
     }
   },
