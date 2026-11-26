@@ -113,7 +113,7 @@ interface AppContextType {
   deleteAnnouncement: (announcementId: string) => void;
 
   // People & Community Management Actions
-  updateUserProfile: (userId: string, updates: Partial<User>) => void;
+  updateUserProfile: (userId: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>;
   changeUserStatus: (userId: string, newStatus: UserStatus, reason: string, changedBy: string) => void;
   addUserNote: (userId: string, text: string, authorId: string, authorName: string) => void;
   deleteUserNote: (userId: string, noteId: string) => void;
@@ -1718,16 +1718,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // ── PEOPLE & COMMUNITY MANAGEMENT ACTIONS (STRICT EXECUTIVE GOVERNANCE) ────
 
-  const updateUserProfile = (userId: string, updates: Partial<User>) => {
+  const updateUserProfile = async (
+    userId: string,
+    updates: Partial<User>
+  ): Promise<{ success: boolean; error?: string }> => {
+    // Build the saved row outside the state updater (updaters must stay side-effect free)
+    const base = users.find(u => u.id === userId) || (currentUser?.id === userId ? currentUser : undefined);
+
     setUsers(prev => {
-      const updated = prev.map(u => {
-        if (u.id === userId) {
-          const next = { ...u, ...updates };
-          dbService.upsertUser(next);
-          return next;
-        }
-        return u;
-      });
+      const updated = prev.map(u => (u.id === userId ? { ...u, ...updates } : u));
       realtimeSync.broadcast('USERS_UPDATED', updated);
       return updated;
     });
@@ -1741,6 +1740,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates });
+
+    if (!base) return { success: false, error: 'User not found.' };
+    return dbService.upsertUser({ ...base, ...updates });
   };
 
   const changeUserStatus = (userId: string, newStatus: UserStatus, reason: string, changedBy: string) => {

@@ -13,6 +13,7 @@ import {
 import { ArrowRight, ExternalLink, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { realtimeSync } from '../../lib/realtimeSync';
+import { safeUrl } from '../../lib/safeUrl';
 import { FounderBrainsShowcase } from './FounderBrainsShowcase';
 import './TeamSection.css';
 
@@ -328,7 +329,6 @@ const ModalAvatar: React.FC<{ src: string; name: string }> = ({ src, name }) => 
 
 const SHEET_QUERY = '(max-width: 639.98px)';
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const isSafeUrl = (url?: string) => !!url && /^https?:\/\//i.test(url.trim());
 
 export const TeamSection: React.FC = () => {
   const { siteContent, users } = useApp();
@@ -753,9 +753,9 @@ export const TeamSection: React.FC = () => {
                       Close
                     </button>
                     <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-                      {isSafeUrl(selectedMember.portfolioUrl) ? (
+                      {safeUrl(selectedMember.portfolioUrl) ? (
                         <a
-                          href={selectedMember.portfolioUrl!.trim()}
+                          href={safeUrl(selectedMember.portfolioUrl)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[var(--brand-teal)] text-[var(--brand-teal)] text-sm font-bold hover:bg-[var(--brand-teal-subtle)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-teal)] transition-colors cursor-pointer"

@@ -118,13 +118,14 @@ export const dbService = {
         error = retry.error;
       }
 
-      // If short_info / portfolio_url columns don't exist yet (SQL not applied), retry without them
+      // If short_info / portfolio_url columns don't exist yet (migration not applied), retry without them.
+      // Only for "missing column" errors — a CHECK violation (23514) on these columns must surface to the user.
       if (
         error &&
-        (error.code === 'PGRST204' || error.code === '42703' ||
-          /short_info|portfolio_url/.test(error.message || ''))
+        (error.code === 'PGRST204' || error.code === '42703') &&
+        /short_info|portfolio_url/.test(error.message || '')
       ) {
-        console.warn('users.short_info / portfolio_url columns missing — run docs/ui-changes/sql/round2-user-profile-fields.sql. Saving profile without them.');
+        console.warn('users.short_info / portfolio_url columns missing — apply supabase/migrations/20261126000000_user_profile_fields.sql. Saving profile without them.');
         delete payload.short_info;
         delete payload.portfolio_url;
         const retry = await supabase.from('users').upsert(payload);
