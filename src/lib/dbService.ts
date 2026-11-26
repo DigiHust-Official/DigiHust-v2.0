@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
 import { notificationService } from './notificationService';
+import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
 
 // LOGIC-003: user-facing message for a failed public lead/newsletter insert.
 function leadInsertErrorMessage(error: { code?: string }): string {
@@ -296,7 +297,7 @@ export const dbService = {
         referral_source: 'Website Client Portal',
         status: lead.status,
         created_at: lead.createdAt || new Date().toISOString(),
-        assigned_to: lead.submittedByUserId
+        assigned_to: lead.submittedByUserId || null
       };
 
       const phoneVal = lead.clientPhone || lead.phone;
@@ -840,7 +841,8 @@ export const dbService = {
           timeline: 'Ongoing',
           referral_source: 'Website Footer Newsletter',
           status: 'new',
-          created_at: timestamp
+          created_at: timestamp,
+          assigned_to: PUBLIC_LEAD_ASSIGNED_TO
         };
 
         // LOGIC-003: insert-only
@@ -1000,7 +1002,7 @@ function mapLeadFromDb(row: any): Lead {
     clientCompany: row.company_name || '',
     clientPhone,
     phone: clientPhone,
-    submittedByUserId: row.assigned_to || 'usr-ceo-1',
+    submittedByUserId: row.assigned_to || '',
     submittedByUserName: 'Client Portal Intake',
     brief: row.scope_description || '',
     budgetEstimate: Number(row.budget_range?.replace(/[^0-9.]/g, '') || 500),

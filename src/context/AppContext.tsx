@@ -18,6 +18,7 @@ import { dbService } from '../lib/dbService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
 import { emailService } from '../lib/emailService';
+import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
 import { ToastContainer, ToastMessage } from '../components/common/ToastContainer';
 
 interface AppContextType {
@@ -978,8 +979,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ...leadData,
       id: `lead-${Date.now()}`,
       status: settings.autoApproveLeads ? 'under_review' : 'new_lead',
-      submittedByUserId: currentUser.id,
-      submittedByUserName: currentUser.name,
+      // LOGIC-006: public submission, never attributed to the device's current user
+      submittedByUserId: PUBLIC_LEAD_ASSIGNED_TO ?? '',
+      submittedByUserName: 'Website Visitor',
       createdAt: new Date().toISOString()
     };
     setLeads(prev => [newLead, ...prev]);
