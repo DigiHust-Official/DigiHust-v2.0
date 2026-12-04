@@ -297,8 +297,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 /* ── STRICT HERO FONT PINNING ── */
-[data-hero="true"],
-.hero-runway {
+[data-hero="true"] {
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif !important;
 }
 .dh-rot__h1 {

@@ -140,7 +140,6 @@ export function ModelAdvantageSection() {
   return (
     <section
       id="why-digihust"
-      data-hard-stop="why-digihust"
       className="dh-model-v2"
       aria-labelledby="dh-model-v2-heading"
     >

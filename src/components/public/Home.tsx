@@ -36,7 +36,6 @@ import { HeroMediaColumns } from '../ui/HeroMediaColumns';
 import { AboutSection } from './AboutSection';
 import { ServicesSection } from './ServicesSection';
 import { ModelAdvantageSection } from './ModelAdvantageSection';
-import { useHeroHardScroll } from '../../hooks/useHeroHardScroll';
 import { useLanguage } from '../../context/LanguageContext';
 import { useApp } from '../../context/AppContext';
 import { Project, getProjectLiveUrl, PROJECTS, getValidProjects, normalizeProject } from '../../data/workProjects';
@@ -286,7 +285,6 @@ const HomeTestimonialsSection: React.FC<HomeTestimonialsSectionProps> = ({ testi
   return (
     <section
       id="feedback"
-      data-hard-stop="feedback"
       style={{
         scrollMarginTop: 'var(--dh-nav-bottom, 64px)',
         scrollPaddingTop: 'var(--dh-nav-bottom, 64px)',
@@ -523,11 +521,7 @@ export const Home: React.FC = () => {
   const [buttonsHovered, setButtonsHovered] = useState(false);
 
   const heroRef = useRef<HTMLElement>(null);
-  const runwayRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
-
-  // Scoped hard scroll on Home hero runway (desktop >= 1024px only)
-  useHeroHardScroll({ runwayRef });
 
   const hero = siteContent?.hero;
 
@@ -598,53 +592,37 @@ export const Home: React.FC = () => {
         ]}
       />
 
-      {/* ── SECTION 1: PINNED HERO WITH SCROLL RUNWAY (Responsive on all screen sizes) ── */}
-      <div
-        ref={runwayRef}
-        className="hero-runway relative"
-        style={{ height: 'calc(100vh + var(--hero-runway, 120vh))' }}
+      {/* ── SECTION 1: HERO (Responsive on all screen sizes) ── */}
+      <style>{`
+        @media (min-width: 1024px) {
+          [data-hero="true"] {
+            height: 100vh;
+            height: 100svh;
+          }
+        }
+        @media (max-height: 719px) {
+          .dh-hero-trust-row {
+            display: none !important;
+          }
+        }
+        @media (max-width: 559px) {
+          .dh-hero-trust-row {
+            white-space: normal !important;
+            flex-wrap: wrap !important;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          [data-hero="true"] {
+            height: auto !important;
+            min-height: calc(100dvh - 4rem) !important;
+          }
+        }
+      `}</style>
+      <section
+        ref={heroRef}
+        data-hero="true"
+        className="relative lg:min-h-0 flex flex-col lg:block border-b border-[var(--border-subtle)] overflow-hidden bg-[var(--bg-page)]"
       >
-        <style>{`
-          @media (min-width: 1024px) {
-            .hero-runway {
-              --hero-runway: 120vh;
-              height: calc(100vh + var(--hero-runway)) !important;
-            }
-          }
-          @media (max-width: 1023px) {
-            .hero-runway {
-              --hero-runway: 0px;
-              height: auto !important;
-            }
-          }
-          @media (max-height: 719px) {
-            .dh-hero-trust-row {
-              display: none !important;
-            }
-          }
-          @media (max-width: 559px) {
-            .dh-hero-trust-row {
-              white-space: normal !important;
-              flex-wrap: wrap !important;
-            }
-          }
-          @media (prefers-reduced-motion: reduce) {
-            .hero-runway {
-              --hero-runway: 0px !important;
-              height: auto !important;
-            }
-            .hero-runway > section {
-              position: relative !important;
-              height: auto !important;
-              min-height: calc(100dvh - 4rem) !important;
-            }
-          }
-        `}</style>
-        <section
-          ref={heroRef}
-          data-hero="true"
-          className="relative lg:sticky lg:top-0 lg:h-screen lg:min-h-0 flex flex-col lg:block border-b border-[var(--border-subtle)] overflow-hidden bg-[var(--bg-page)]"
-        >
           {/* Animated Hero Backdrop (Panorama Ribbon Wave) */}
           <HeroBackdrop heroRef={heroRef} />
 
@@ -794,10 +772,9 @@ export const Home: React.FC = () => {
 
           {/* HeroMediaColumns: order-2 on mobile (below text), absolute on desktop */}
           <div className="order-2 w-full lg:w-auto relative lg:static z-10 px-6 lg:px-0 pb-12 lg:pb-0 pointer-events-none">
-            <HeroMediaColumns heroRef={heroRef} runwayRef={runwayRef} />
+            <HeroMediaColumns heroRef={heroRef} />
           </div>
         </section>
-      </div>
 
       {/* ── SECTION 1.5: ABOUT US (BENTO GRID) ── */}
       <AboutSection />

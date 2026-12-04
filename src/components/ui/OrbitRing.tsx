@@ -127,7 +127,6 @@ export const ORBIT_SERVICES: OrbitService[] = [
 ];
 
 export interface OrbitRingProps {
-  runwayRef?: React.RefObject<HTMLElement | null>;
   containerRef?: React.RefObject<HTMLElement | null>;
   className?: string;
 }
@@ -261,7 +260,6 @@ function getAngularDistance(angle1: number, angle2: number): number {
 }
 
 export const OrbitRing: React.FC<OrbitRingProps> = ({
-  runwayRef,
   containerRef,
   className = '',
 }) => {
@@ -280,8 +278,8 @@ export const OrbitRing: React.FC<OrbitRingProps> = ({
   const [isFastScroll, setIsFastScroll] = useState(false);
   const isFastScrollRef = useRef(false);
 
-  // ── Scroll Tracking across Runway ─────────────────────────────────────────
-  const scrollTarget = runwayRef?.current ? runwayRef : containerRef;
+  // ── Scroll Tracking across Container ──────────────────────────────────────
+  const scrollTarget = containerRef;
   const { scrollY, scrollYProgress } = useScroll(
     scrollTarget?.current
       ? { target: scrollTarget, offset: ['start start', 'end end'] }
@@ -330,7 +328,7 @@ export const OrbitRing: React.FC<OrbitRingProps> = ({
 
   // IntersectionObserver to pause loop when off-screen
   useEffect(() => {
-    const target = runwayRef?.current || containerRef?.current || rootRef.current;
+    const target = containerRef?.current || rootRef.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
@@ -341,7 +339,7 @@ export const OrbitRing: React.FC<OrbitRingProps> = ({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [runwayRef, containerRef]);
+  }, [containerRef]);
 
   // Frame loop: continuous smooth rotation combining idle + spring-smoothed scroll
   useAnimationFrame((_time, delta) => {

@@ -74,7 +74,6 @@ export const FaqSection: React.FC<FaqSectionProps> = ({ items }) => {
   return (
     <section
       id="home-faq"
-      data-hard-stop="faq"
       className="dh-faq"
       aria-label="Frequently Asked Questions"
     >

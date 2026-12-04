@@ -1,6 +1,20 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
 import { notificationService } from './notificationService';
+import { PREVIEW_STORAGE_KEY, isLocalPreviewAllowed } from './previewAccounts';
+
+let previewReadOnlyMode =
+  typeof window !== 'undefined' &&
+  isLocalPreviewAllowed() &&
+  Boolean(window.sessionStorage.getItem(PREVIEW_STORAGE_KEY));
+
+export function setDbPreviewReadOnly(enabled: boolean): void {
+  previewReadOnlyMode = enabled;
+}
+
+export function isDbPreviewReadOnly(): boolean {
+  return previewReadOnlyMode;
+}
 
 export const dbService = {
   // ── 1. Fetch All Initial Application State ──
@@ -68,6 +82,7 @@ export const dbService = {
 
   // ── 2. Users CRUD ──
   async upsertUser(user: User): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: true };
     if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
     try {
       // Encode isCeoMaster flag inside custom_permissions so it persists cross-device
@@ -143,6 +158,7 @@ export const dbService = {
   },
 
   async deleteUser(userId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('users').delete().eq('id', userId);
@@ -153,6 +169,7 @@ export const dbService = {
 
   // ── Upload Avatar to Supabase Storage → returns permanent public URL ──
   async uploadAvatar(userId: string, file: File): Promise<string | null> {
+    if (previewReadOnlyMode) return null;
     if (!isSupabaseConfigured || !supabase) return null;
     try {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
@@ -176,6 +193,7 @@ export const dbService = {
 
   // ── Convert Base64 avatar → upload to Supabase Storage → return URL ──
   async migrateBase64Avatar(userId: string, base64DataUrl: string): Promise<string | null> {
+    if (previewReadOnlyMode) return null;
     if (!isSupabaseConfigured || !supabase) return null;
     if (!base64DataUrl.startsWith('data:image/')) return base64DataUrl; // already a URL
     try {
@@ -196,7 +214,7 @@ export const dbService = {
   // ── Upload Certificate / Offer Letter PDF to Supabase Storage ──
   // Returns the permanent public URL, or Base64 data URL on fallback.
   async uploadDocument(memberId: string, certId: string, file: File): Promise<string | null> {
-    if (isSupabaseConfigured && supabase) {
+    if (!previewReadOnlyMode && isSupabaseConfigured && supabase) {
       try {
         const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf';
         const cleanMemberId = (memberId || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -229,7 +247,7 @@ export const dbService = {
     if (!file) return null;
     const name = file.name;
     // 1. Try Supabase storage
-    if (isSupabaseConfigured && supabase) {
+    if (!previewReadOnlyMode && isSupabaseConfigured && supabase) {
       try {
         const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
         const cleanName = `lead-docs/${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
@@ -272,6 +290,7 @@ export const dbService = {
 
   // ── 3. Leads CRUD ──
   async insertLead(lead: Lead) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       const payload: Record<string, any> = {
@@ -311,6 +330,7 @@ export const dbService = {
   },
 
   async updateLead(leadId: string, updates: Partial<Lead>) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       const payload: Record<string, any> = {};
@@ -328,6 +348,7 @@ export const dbService = {
   },
 
   async deleteLead(leadId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('leads').delete().eq('id', leadId);
@@ -338,6 +359,7 @@ export const dbService = {
 
   // ── 4. Projects CRUD ──
   async upsertProject(project: Project) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('projects').upsert({
@@ -367,6 +389,7 @@ export const dbService = {
   },
 
   async deleteProject(projectId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('projects').delete().eq('id', projectId);
@@ -377,6 +400,7 @@ export const dbService = {
 
   // ── 5. Assignments CRUD ──
   async upsertAssignment(assignment: Assignment) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('assignments').upsert({
@@ -414,6 +438,7 @@ export const dbService = {
   },
 
   async deleteAssignment(assignmentId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('assignments').delete().eq('id', assignmentId);
@@ -424,6 +449,7 @@ export const dbService = {
 
   // ── 6. Certificates CRUD ──
   async upsertCertificate(cert: Certificate) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       const mergedPdfConfig = {
@@ -473,6 +499,7 @@ export const dbService = {
   },
 
   async deleteCertificate(certId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('certificates').delete().eq('id', certId);
@@ -483,6 +510,7 @@ export const dbService = {
 
   // ── 7. Announcements CRUD ──
   async upsertAnnouncement(announcement: Announcement) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('announcements').upsert({
@@ -505,6 +533,7 @@ export const dbService = {
   },
 
   async deleteAnnouncement(announcementId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('announcements').delete().eq('id', announcementId);
@@ -515,6 +544,7 @@ export const dbService = {
 
   // ── 8. Site Content (CMS) with Safety Snapshot ──
   async saveSiteContent(content: SiteContent): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: true };
     // Local/offline mode: nothing to persist remotely, not a failure.
     if (!isSupabaseConfigured || !supabase || !content) return { success: true };
 
@@ -551,6 +581,7 @@ export const dbService = {
 
   // ── 9. Security Audit Logs ──
   async insertAuditLog(log: SecurityAuditLog) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('audit_logs').insert({
@@ -570,6 +601,7 @@ export const dbService = {
 
   // ── 10. Payouts CRUD ──
   async upsertPayout(payout: Payout) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       const { error } = await supabase.from('payouts').upsert({
@@ -592,6 +624,7 @@ export const dbService = {
   },
 
   async deletePayout(payoutId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('payouts').delete().eq('id', payoutId);
@@ -602,6 +635,7 @@ export const dbService = {
 
   // ── 11. Applicants CRUD ──
   async upsertApplicant(applicant: Applicant) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       const { error } = await supabase.from('applicants').upsert({
@@ -627,6 +661,7 @@ export const dbService = {
   },
 
   async updateApplicantStatus(applicantId: string, status: Applicant['status'], extra?: { rejectionReason?: string; followUpNotes?: string }) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('applicants').update({
@@ -640,6 +675,7 @@ export const dbService = {
   },
 
   async deleteApplicant(applicantId: string) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       await supabase.from('applicants').delete().eq('id', applicantId);
@@ -650,6 +686,7 @@ export const dbService = {
 
   // ── 12. Global Settings ──
   async saveSettings(settings: GlobalAdminSettings) {
+    if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
       const { error } = await supabase.from('settings').upsert({
@@ -673,6 +710,7 @@ export const dbService = {
 
   // ── 13. Automated Self-Service Password Reset ──
   async createPasswordResetOtp(email: string, userName?: string): Promise<{ success: boolean; otp?: string; expiresAt?: string; error?: string }> {
+    if (previewReadOnlyMode) return { success: false, error: 'Disabled in UI Preview Mode (read-only backend).' };
     if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not configured' };
     try {
       const cleanEmail = email.trim().toLowerCase();
@@ -714,6 +752,7 @@ export const dbService = {
   },
 
   async verifyAndResetPassword(email: string, otpInput: string, newPasswordHash: string): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: false, error: 'Disabled in UI Preview Mode (read-only backend).' };
     if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not configured' };
     try {
       const cleanEmail = email.trim().toLowerCase();
@@ -790,6 +829,7 @@ export const dbService = {
 
   // ── 14. Newsletter Subscriptions ──
   async subscribeNewsletter(email: string): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: true };
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return { success: false, error: 'Please enter a valid email address.' };
@@ -897,6 +937,7 @@ export const dbService = {
 
   // ── 15. Site Assets Upload to Supabase Storage ──
   async uploadSiteAsset(file: File, folder = 'site-assets'): Promise<string | null> {
+    if (previewReadOnlyMode) return null;
     if (!isSupabaseConfigured || !supabase) return null;
     try {
       const ext = file.name.split('.').pop()?.toLowerCase() || 'png';

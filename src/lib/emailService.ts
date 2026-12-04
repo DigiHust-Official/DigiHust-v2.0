@@ -1,4 +1,5 @@
 import emailjs from '@emailjs/browser';
+import { isPreviewReadOnlySession } from './previewAccounts';
 
 export interface EmailDispatchResult {
   success: boolean;
@@ -20,6 +21,9 @@ export const emailService = {
     recipientName: string,
     assignmentTitle: string
   ): Promise<EmailDispatchResult> {
+    if (isPreviewReadOnlySession()) {
+      return { success: true, messageId: 'preview_noop' };
+    }
     const cleanEmail = recipientEmail.trim().toLowerCase();
     if (import.meta.env.DEV) {
       console.log(`[DigiHust Mailer] Dispatching assignment notification for "${assignmentTitle}"`);
@@ -56,6 +60,9 @@ export const emailService = {
     recipientName: string,
     otpCode: string
   ): Promise<EmailDispatchResult> {
+    if (isPreviewReadOnlySession()) {
+      return { success: true, messageId: 'preview_noop' };
+    }
     const cleanEmail = recipientEmail.trim().toLowerCase();
     if (import.meta.env.DEV) {
       console.log('[DigiHust Mailer] Dispatching security password reset OTP verification code');
