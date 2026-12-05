@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { User, UserRoleTier } from '../../types';
+import { PortalLayout } from './ui';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -34,5 +35,5 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to={deniedRedirect} replace />;
   }
 
-  return <>{children}</>;
+  return <PortalLayout>{children}</PortalLayout>;
 };

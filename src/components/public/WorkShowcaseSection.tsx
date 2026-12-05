@@ -30,7 +30,6 @@ export const WorkShowcaseSection: React.FC = () => {
   return (
     <section
       id="work"
-      data-hard-stop="work"
       className="dh-work-showcase"
       aria-labelledby="dh-work-showcase-heading"
     >

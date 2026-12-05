@@ -142,7 +142,6 @@ export const ServicesSection: React.FC = () => {
   return (
     <section
       id="capabilities"
-      data-hard-stop="capabilities"
       ref={sectionRef}
       className="dh-services"
       aria-labelledby="dh-services-heading"

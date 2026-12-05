@@ -3,9 +3,6 @@ import {
   motion,
   useMotionValue,
   useAnimationFrame,
-  useScroll,
-  useVelocity,
-  useSpring,
   useReducedMotion,
   MotionValue,
 } from 'framer-motion';
@@ -39,7 +36,6 @@ export const BASE_HERO_SPEED = 28;
 interface HeroMediaColumnsProps {
   className?: string;
   heroRef?: React.RefObject<HTMLElement | null>;
-  runwayRef?: React.RefObject<HTMLElement | null>;
 }
 
 interface FrameCardProps {
@@ -179,7 +175,6 @@ const FrameCard: React.FC<FrameCardProps> = ({
 export const HeroMediaColumns: React.FC<HeroMediaColumnsProps> = ({
   className = '',
   heroRef,
-  runwayRef,
 }) => {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const [isInView, setIsInView] = useState(true);
@@ -212,18 +207,6 @@ export const HeroMediaColumns: React.FC<HeroMediaColumnsProps> = ({
   const upPos = useRef(0);
   const downPos = useRef(0);
   const hasInitializedDownOffset = useRef(false);
-
-  // Scroll velocity tracking across runway or window
-  const scrollTarget = runwayRef?.current ? runwayRef : undefined;
-  const { scrollY } = useScroll(
-    scrollTarget?.current ? { target: scrollTarget } : {}
-  );
-  const scrollVelocity = useVelocity(scrollY);
-  // Smoothly decay back to 0 over ~0.6s
-  const smoothVelocity = useSpring(scrollVelocity, {
-    stiffness: 120,
-    damping: 30,
-  });
 
   // Check mobile viewport (< 1024px)
   useEffect(() => {
@@ -290,7 +273,7 @@ export const HeroMediaColumns: React.FC<HeroMediaColumnsProps> = ({
 
   // IntersectionObserver to pause loop and videos when hero is off-screen
   useEffect(() => {
-    const target = heroRef?.current || runwayRef?.current;
+    const target = heroRef?.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
@@ -301,7 +284,7 @@ export const HeroMediaColumns: React.FC<HeroMediaColumnsProps> = ({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [heroRef, runwayRef]);
+  }, [heroRef]);
 
   // Video play/pause management
   useEffect(() => {
@@ -352,14 +335,7 @@ export const HeroMediaColumns: React.FC<HeroMediaColumnsProps> = ({
     // Clamp dt to 50ms (0.05s) for frame-rate independence
     const dt = Math.min(delta / 1000, 0.05);
 
-    // Scroll speed boost (only active on desktop >= 1024px)
-    let extraSpeed = 0;
-    if (!isMobile) {
-      const v = Math.abs(smoothVelocity.get());
-      extraSpeed = Math.min(v * 0.8, 2400);
-    }
-
-    const currentSpeed = BASE_HERO_SPEED + extraSpeed;
+    const currentSpeed = BASE_HERO_SPEED;
 
     // Up column moves up (content decreases)
     if (upSetHeight > 0) {

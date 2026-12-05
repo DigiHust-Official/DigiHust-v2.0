@@ -1,4 +1,5 @@
 import { Lead } from '../types';
+import { isPreviewReadOnlySession } from './previewAccounts';
 
 // SEC-012: notification emails and WhatsApp alerts are sent by api/* routes;
 // no provider IDs, keys or webhook URLs live in the browser bundle.
@@ -68,6 +69,7 @@ export const notificationService = {
    * Sends the new-lead alert email to management (server-side via /api/send-email).
    */
   async dispatchLeadEmail(leadData: LeadNotificationPayload): Promise<boolean> {
+    if (isPreviewReadOnlySession()) return true;
     const ok = await postNotification('/api/send-email', {
       type: 'lead',
       ...leadData,
@@ -83,6 +85,7 @@ export const notificationService = {
    * Sends the new-newsletter-subscriber alert email to management (server-side via /api/send-email).
    */
   async dispatchNewsletterEmail(subscriberEmail: string): Promise<boolean> {
+    if (isPreviewReadOnlySession()) return true;
     const ok = await postNotification('/api/send-email', {
       type: 'newsletter',
       email: subscriberEmail.trim().toLowerCase(),
@@ -99,6 +102,7 @@ export const notificationService = {
    * Without a dedicated confirmation template on the server, EmailJS Auto-Reply handles it.
    */
   async dispatchClientConfirmationEmail(leadData: LeadNotificationPayload): Promise<boolean> {
+    if (isPreviewReadOnlySession()) return true;
     const ok = await postNotification('/api/send-email', {
       type: 'client_confirm',
       ...leadData,
@@ -115,6 +119,7 @@ export const notificationService = {
    * Provider keys, webhook URL and recipients are server env only (SEC-006 / SEC-012).
    */
   async dispatchLeadWhatsApp(leadData: LeadNotificationPayload): Promise<{ success: boolean; details?: string }> {
+    if (isPreviewReadOnlySession()) return { success: true, details: 'preview_noop' };
     const ok = await postNotification('/api/send-whatsapp', leadData);
     if (ok) {
       if (import.meta.env.DEV) {

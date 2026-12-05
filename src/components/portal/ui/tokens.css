@@ -1,0 +1,144 @@
+/* Portal Design Tokens — Neutral Light & Dark Support + Frosted Glass Top Navbar */
+
+.dh-portal-shell {
+  --portal-radius-sm: 6px;
+  --portal-radius-md: 8px;
+
+  --portal-space-1: 4px;
+  --portal-space-2: 8px;
+  --portal-space-3: 12px;
+  --portal-space-4: 16px;
+  --portal-space-5: 20px;
+  --portal-space-6: 24px;
+  --portal-space-8: 32px;
+
+  --portal-sidebar-w: 240px;
+  --portal-topbar-h: 48px;
+
+  background-color: var(--portal-bg);
+  color: var(--portal-text);
+  min-height: 100vh;
+}
+
+/* Light Mode Tokens */
+html[data-theme="light"] .dh-portal-shell,
+html.light .dh-portal-shell {
+  --portal-bg: #F8FAFC;
+  --portal-surface: #FFFFFF;
+  --portal-surface-subtle: #F1F5F9;
+  --portal-border: #E2E8F0;
+  --portal-border-strong: #CBD5E1;
+
+  --portal-text: #0F172A;
+  --portal-text-secondary: #475569;
+  --portal-text-muted: #64748B;
+
+  --portal-accent: #1F7A8C;
+  --portal-accent-hover: #176372;
+  --portal-accent-soft: rgba(31, 122, 140, 0.08);
+  --portal-accent-contrast: #FFFFFF;
+
+  --portal-status-active: #15803D;
+  --portal-status-locked: #B45309;
+  --portal-status-danger: #B91C1C;
+  --portal-status-muted: #64748B;
+
+  --portal-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --portal-shadow-menu: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+/* Dark Mode Tokens */
+:root .dh-portal-shell,
+html[data-theme="dark"] .dh-portal-shell,
+html.dark .dh-portal-shell {
+  --portal-bg: var(--dh-bg, #0B161E);
+  --portal-surface: var(--dh-surface, #10202B);
+  --portal-surface-subtle: var(--dh-surface-alt, #162936);
+  --portal-border: rgba(255, 255, 255, 0.10);
+  --portal-border-strong: rgba(255, 255, 255, 0.20);
+
+  --portal-text: #F1F5F9;
+  --portal-text-secondary: #CBD5E1;
+  --portal-text-muted: #94A3B8;
+
+  --portal-accent: #1F7A8C;
+  --portal-accent-hover: #2794AA;
+  --portal-accent-soft: rgba(46, 196, 214, 0.14);
+  --portal-accent-contrast: #FFFFFF;
+
+  --portal-status-active: #4ADE80;
+  --portal-status-locked: #FBBF24;
+  --portal-status-danger: #F87171;
+  --portal-status-muted: #94A3B8;
+
+  --portal-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --portal-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* Main-Site Frosted Glass Pill Navbar inside Portal */
+.dh-portal-nav-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 10px 16px 0;
+  pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  .dh-portal-nav-wrap {
+    padding: 10px 24px 0;
+  }
+}
+
+.dh-portal-nav-bar {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  height: var(--portal-topbar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-inline: 12px 6px;
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+
+html[data-theme="light"] .dh-portal-nav-bar,
+html.light .dh-portal-nav-bar {
+  background: var(--dh-glass-bg, linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(223, 228, 233, 0.62)));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: var(--dh-glass-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(105, 120, 133, 0.22), 0 0 0 1px rgba(118, 132, 145, 0.22), 0 14px 32px -16px rgba(20, 45, 60, 0.28), 0 2px 6px rgba(20, 45, 60, 0.06));
+}
+
+:root .dh-portal-nav-bar,
+html[data-theme="dark"] .dh-portal-nav-bar,
+html.dark .dh-portal-nav-bar {
+  background: var(--dh-glass-bg, linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04)));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--dh-glass-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06), 0 16px 32px -16px rgba(0, 0, 0, 0.65));
+}
+
+.dh-portal-nav-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  flex-shrink: 0;
+  display: block;
+}
+
+html[data-theme="light"] .dh-portal-nav-divider,
+html.light .dh-portal-nav-divider {
+  background-color: rgba(10, 31, 43, 0.14);
+}
+
+:root .dh-portal-nav-divider,
+html[data-theme="dark"] .dh-portal-nav-divider,
+html.dark .dh-portal-nav-divider {
+  background-color: rgba(255, 255, 255, 0.14);
+}

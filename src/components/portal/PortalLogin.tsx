@@ -4,12 +4,14 @@ import { motion } from 'framer-motion';
 import { Shield, ShieldCheck, ArrowRight, Lock, User as UserIcon, Bell, AlertCircle, CheckCircle2, Eye, EyeOff, Mail, Key, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { PREVIEW_ROLE_OPTIONS, isLocalPreviewAllowed } from '../../lib/previewAccounts';
+import { canAccessPortalRoute } from '../../lib/permissions';
 import { SEOHead } from '../seo/SEOHead';
 import { CloudSyncBanner } from './CloudSyncBanner';
 import logoImg from '../../assets/logo.png';
 
 export const PortalLogin: React.FC = () => {
-  const { loginWithMemberId, loginWithSupabaseSession, announcements, requestPasswordReset, completePasswordResetWithOtp } = useApp();
+  const { loginWithMemberId, loginWithSupabaseSession, enterPreviewRole, announcements, requestPasswordReset, completePasswordResetWithOtp } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as any)?.from?.pathname || '/portal/dashboard';
@@ -462,6 +464,47 @@ export const PortalLogin: React.FC = () => {
                 )}
               </button>
             </form>
+
+            {isLocalPreviewAllowed() && (
+              <div className="mt-6 pt-5 border-t border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[var(--brand-teal)]" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-heading)]">
+                      UI Preview Accounts
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/25">
+                    Read-Only Backend
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] mb-3 leading-relaxed">
+                  Temporary local accounts to inspect each role&apos;s portal UI. Database, storage, and email writes are disabled during preview.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {PREVIEW_ROLE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.tier}
+                      type="button"
+                      onClick={() => {
+                        enterPreviewRole(opt.tier);
+                        const target = canAccessPortalRoute(opt.tier, from, opt.user) ? from : '/portal/dashboard';
+                        navigate(target, { replace: true });
+                      }}
+                      title={opt.description}
+                      className="text-left p-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] hover:bg-[var(--brand-teal-subtle)] transition-all cursor-pointer group"
+                    >
+                      <div className="text-xs font-bold text-[var(--text-heading)] group-hover:text-[var(--brand-teal)] transition-colors">
+                        {opt.shortLabel}
+                      </div>
+                      <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
+                        {opt.user.memberId}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </motion.div>
 
           {/* Right Column: Pre-Login Global Announcements Feed */}
@@ -855,6 +898,47 @@ export const PortalLogin: React.FC = () => {
                 )}
               </button>
             </form>
+
+            {isLocalPreviewAllowed() && (
+              <div className="mt-6 pt-5 border-t border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[var(--brand-teal)]" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-heading)]">
+                      UI Preview Accounts
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/25">
+                    Read-Only Backend
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] mb-3 leading-relaxed">
+                  Temporary local accounts to inspect each role&apos;s portal UI. Database, storage, and email writes are disabled during preview.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {PREVIEW_ROLE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.tier}
+                      type="button"
+                      onClick={() => {
+                        enterPreviewRole(opt.tier);
+                        const target = canAccessPortalRoute(opt.tier, from, opt.user) ? from : '/portal/dashboard';
+                        navigate(target, { replace: true });
+                      }}
+                      title={opt.description}
+                      className="text-left p-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] hover:bg-[var(--brand-teal-subtle)] transition-all cursor-pointer group"
+                    >
+                      <div className="text-xs font-bold text-[var(--text-heading)] group-hover:text-[var(--brand-teal)] transition-colors">
+                        {opt.shortLabel}
+                      </div>
+                      <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
+                        {opt.user.memberId}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </motion.div>
         </div>
       )}

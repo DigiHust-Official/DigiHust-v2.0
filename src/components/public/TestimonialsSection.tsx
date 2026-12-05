@@ -117,7 +117,6 @@ export const TestimonialsSection: React.FC<TestimonialsSectionProps> = ({ testim
   return (
     <section
       id="testimonials"
-      data-hard-stop="testimonials"
       className="dh-testimonials"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}

@@ -11,6 +11,7 @@ import { useApp } from '../../context/AppContext';
 import { ForcePasswordReset } from './ForcePasswordReset';
 import { PERMISSIONS } from '../../lib/permissions';
 import { User, Certificate } from '../../types';
+import { PageHeader } from './ui';
 
 import { PeopleDirectory } from '../dashboard/PeopleManagement/PeopleDirectory';
 import { UserProfileDrawer } from '../dashboard/PeopleManagement/UserProfileDrawer';
@@ -36,7 +37,10 @@ export const PortalDashboard: React.FC = () => {
   const [mgmtTab, setMgmtTab] = useState<'directory' | 'applicants' | 'squads' | 'analytics' | 'sprints' | 'leads' | 'migration'>(
     () => {
       const search = new URLSearchParams(location.search);
-      if (search.get('tab') === 'leads') return 'leads';
+      const tab = search.get('tab');
+      if (tab === 'leads' || tab === 'applicants' || tab === 'squads' || tab === 'analytics' || tab === 'sprints' || tab === 'migration' || tab === 'directory') {
+        return tab;
+      }
       if (location.pathname === '/portal/migration') return 'migration';
       return 'directory';
     }
@@ -45,10 +49,22 @@ export const PortalDashboard: React.FC = () => {
   React.useEffect(() => {
     const search = new URLSearchParams(location.search);
     const tabParam = search.get('tab');
-    if (tabParam === 'leads') {
-      setMgmtTab('leads');
+    if (location.pathname === '/portal/migration') {
+      setMgmtTab('migration');
+    } else if (
+      tabParam === 'leads' ||
+      tabParam === 'applicants' ||
+      tabParam === 'squads' ||
+      tabParam === 'analytics' ||
+      tabParam === 'sprints' ||
+      tabParam === 'migration' ||
+      tabParam === 'directory'
+    ) {
+      setMgmtTab(tabParam);
+    } else if (!tabParam) {
+      setMgmtTab('directory');
     }
-  }, [location.search]);
+  }, [location.pathname, location.search]);
   
   // Staff / Specialist / Intern Tab State
   const [staffTab, setStaffTab] = useState<'my_sprints' | 'my_tasks' | 'my_documents' | 'my_squad' | 'broadcasts'>('my_sprints');
@@ -99,62 +115,28 @@ export const PortalDashboard: React.FC = () => {
   const myLockedCerts = myAllCerts.filter(c => c.isLocked && !c.isHidden);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 lg:px-8 py-8 space-y-8 animate-in fade-in duration-300">
-      
-      {/* ── SHARED WELCOME BANNER ── */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-[var(--brand-teal)]/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex items-center space-x-4">
-          <img
-            src={currentUser.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=1F7A8C&color=fff&size=64`}
-            alt={currentUser.name}
-            className="w-16 h-16 rounded-2xl object-cover ring-2 ring-[var(--brand-teal)] shadow-md"
-          />
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-semibold text-[var(--brand-teal)] bg-[var(--brand-teal-subtle)] px-2.5 py-0.5 rounded-full border border-[var(--border-subtle)]">
-                {currentUser.memberId || 'DGH2600001'}
-              </span>
-              <span className="text-xs uppercase font-extrabold text-[var(--text-muted)]">
-                {currentUser.roleTier === 'intern' ? 'INTERN SPECIALIST' : `${currentTier.toUpperCase()} LEVEL`}
-              </span>
-            </div>
-            <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-heading)]">
-              Welcome back, {currentUser.name}
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-body)]">
-              {currentUser.title} · {mySquad ? mySquad.name : 'DigiHust Operations'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          {isManagement && (
+    <div className="max-w-7xl mx-auto space-y-6">
+      <PageHeader
+        title={`Welcome back, ${currentUser.name}`}
+        description={`${currentUser.title} · ${mySquad ? mySquad.name : 'DigiHust Operations'}`}
+        primaryAction={
+          isManagement ? (
             <button
+              type="button"
               onClick={() => setIsInviteOpen(true)}
-              className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                borderRadius: 'var(--portal-radius-sm)',
+                backgroundColor: 'var(--portal-accent)',
+                color: 'var(--portal-accent-contrast)',
+              }}
             >
               <UserPlus className="w-4 h-4" />
               <span>Invite Talent</span>
             </button>
-          )}
-          <Link
-            to="/portal/assignments"
-            className="flex items-center space-x-2 px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--text-heading)] bg-[var(--bg-page)] hover:bg-[var(--bg-subtle)] transition-all"
-          >
-            <Briefcase className="w-4 h-4" />
-            <span>Assignments Studio</span>
-          </Link>
-          <Link
-            to="/portal/certificates"
-            className="flex items-center space-x-2 px-4 py-2.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--text-heading)] bg-[var(--bg-page)] hover:bg-[var(--bg-subtle)] transition-all"
-          >
-            <Award className="w-4 h-4" />
-            <span>Credentials Vault</span>
-          </Link>
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {/* ── EXECUTIVE MANAGEMENT VIEW (CEO & MANAGERS) ── */}
       {isManagement ? (
@@ -232,55 +214,6 @@ export const PortalDashboard: React.FC = () => {
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">Active DGH member identities</p>
             </div>
-          </div>
-
-          {/* Executive Navigation Tabs */}
-          <div className="flex items-center space-x-2 p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-x-auto shadow-sm">
-            {[
-              {
-                id: 'leads',
-                label: 'Client Inquiries',
-                icon: <Inbox className="w-4 h-4" />,
-                badge: pendingLeadsCount > 0 ? pendingLeadsCount : undefined,
-              },
-              { id: 'directory', label: 'People Directory', icon: <Users className="w-4 h-4" /> },
-              {
-                id: 'applicants',
-                label: 'Applicant Queue',
-                icon: <UserCheck className="w-4 h-4" />,
-                badge: pendingApplicantsCount > 0 ? pendingApplicantsCount : undefined,
-              },
-              { id: 'squads', label: 'Squad Matrix', icon: <Layers className="w-4 h-4" /> },
-              { id: 'analytics', label: 'Analytics & SLA', icon: <TrendingUp className="w-4 h-4" /> },
-              { id: 'sprints', label: 'Active Sprints & Broadcasts', icon: <Briefcase className="w-4 h-4" /> },
-              { id: 'migration', label: 'Auth Migration', icon: <Lock className="w-4 h-4" /> },
-            ].map((tab) => {
-              const isActive = mgmtTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setMgmtTab(tab.id as any)}
-                  className={`relative px-4 py-2.5 rounded-xl text-xs font-bold flex items-center space-x-2 transition-colors whitespace-nowrap cursor-pointer ${
-                    isActive ? 'text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-body)]'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.div
-                      layoutId="activeOverviewTab"
-                      className="absolute inset-0 bg-[var(--brand-teal)] rounded-xl shadow-md"
-                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                    />
-                  )}
-                  <span className="relative z-10">{tab.icon}</span>
-                  <span className="relative z-10">{tab.label}</span>
-                  {tab.badge !== undefined && (
-                    <span className="relative z-10 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-black text-[10px]">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
           </div>
 
           {/* Executive Tab Panels */}
@@ -482,53 +415,6 @@ export const PortalDashboard: React.FC = () => {
               </p>
             </div>
 
-          </div>
-
-          {/* Specialist Navigation Tabs */}
-          <div className="flex items-center space-x-2 p-1.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-x-auto shadow-sm">
-            {[
-              { id: 'my_sprints', label: 'My Current Assignments', icon: <Briefcase className="w-4 h-4" /> },
-              {
-                id: 'my_tasks',
-                label: 'My Action Tasks & Checklist',
-                icon: <CheckSquare className="w-4 h-4" />,
-                badge: myPendingTasksCount > 0 ? myPendingTasksCount : undefined,
-              },
-              {
-                id: 'my_documents',
-                label: 'Download Certificates & Offer Letters',
-                icon: <Award className="w-4 h-4" />,
-                badge: myReleasedCerts.length > 0 ? myReleasedCerts.length : undefined,
-              },
-              { id: 'my_squad', label: 'My Squad & Leadership', icon: <Shield className="w-4 h-4" /> },
-              { id: 'broadcasts', label: 'Announcements & Directives', icon: <Bell className="w-4 h-4" /> },
-            ].map((tab) => {
-              const isActive = staffTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setStaffTab(tab.id as any)}
-                  className={`relative px-4 py-2.5 rounded-xl text-xs font-bold flex items-center space-x-2 transition-colors whitespace-nowrap cursor-pointer ${
-                    isActive ? 'text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-body)]'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.div
-                      layoutId="activeStaffTab"
-                      className="absolute inset-0 bg-[var(--brand-teal)] rounded-xl shadow-md"
-                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                    />
-                  )}
-                  <span className="relative z-10">{tab.icon}</span>
-                  <span className="relative z-10">{tab.label}</span>
-                  {tab.badge !== undefined && (
-                    <span className="relative z-10 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-black text-[10px]">
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
           </div>
 
           {/* Specialist Tab Panels */}

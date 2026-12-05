@@ -14,17 +14,23 @@ import {
 import { getNextMemberId, syncIdCounter } from '../lib/memberIdGenerator';
 import { getUserRoleTier, PERMISSIONS } from '../lib/permissions';
 import { quickHashSync } from '../lib/crypto';
-import { dbService } from '../lib/dbService';
+import { dbService, setDbPreviewReadOnly } from '../lib/dbService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
 import { emailService } from '../lib/emailService';
 import { createDebouncedStorageWriter } from '../lib/debouncedStorage';
 import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
+import {
+  PREVIEW_STORAGE_KEY,
+  getPreviewUserByTier,
+  isLocalPreviewAllowed,
+} from '../lib/previewAccounts';
 import { ToastContainer, ToastMessage } from '../components/common/ToastContainer';
 
 interface AppContextType {
   // Auth & Session
   isAuthenticated: boolean;
+  isPreviewMode: boolean;
   currentUser: User;
   currentTier: UserRoleTier;
   users: User[];
@@ -47,6 +53,8 @@ interface AppContextType {
   // Real Auth Actions (Production Authenticator)
   loginWithMemberId: (memberIdOrEmail: string, password?: string) => { success: boolean; error?: string };
   loginWithSupabaseSession: (identifier: string) => { success: boolean; error?: string };
+  enterPreviewRole: (tier: UserRoleTier) => void;
+  exitPreviewMode: () => void;
   logout: () => void;
   switchRole: (userId: string) => void;
   changePassword: (newPassword: string) => { success: boolean; error?: string };
@@ -208,6 +216,14 @@ export const sanitizeSiteContent = (raw: SiteContent | null | undefined): SiteCo
 };
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [isPreviewMode, setIsPreviewMode] = useState<boolean>(() => {
+    if (!isLocalPreviewAllowed() || typeof window === 'undefined') return false;
+    const savedTier = window.sessionStorage.getItem(PREVIEW_STORAGE_KEY) as UserRoleTier | null;
+    const active = Boolean(savedTier && getPreviewUserByTier(savedTier));
+    setDbPreviewReadOnly(active);
+    return active;
+  });
+
   // Load initial state from local storage if available
   const [users, setUsers] = useState<User[]>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_users`);
@@ -215,12 +231,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
 
   const [currentUser, setCurrentUser] = useState<User>(() => {
+    if (isLocalPreviewAllowed() && typeof window !== 'undefined') {
+      const savedTier = window.sessionStorage.getItem(PREVIEW_STORAGE_KEY) as UserRoleTier | null;
+      const previewUser = savedTier ? getPreviewUserByTier(savedTier) : null;
+      if (previewUser) return previewUser;
+    }
     const savedUser = localStorage.getItem(`${LOCAL_STORAGE_KEY}_current_user`);
     if (savedUser && savedUser !== 'undefined') return JSON.parse(savedUser);
     return users.find(u => u.roleTier === 'ceo' || u.isCeoMaster) || users[0];
   });
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    if (isLocalPreviewAllowed() && typeof window !== 'undefined') {
+      const savedTier = window.sessionStorage.getItem(PREVIEW_STORAGE_KEY) as UserRoleTier | null;
+      if (savedTier && getPreviewUserByTier(savedTier)) return true;
+    }
     const savedAuth = localStorage.getItem(`${LOCAL_STORAGE_KEY}_is_authenticated`);
     return savedAuth ? JSON.parse(savedAuth) : false;
   });
@@ -381,13 +406,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (cloudData.users) {
           setUsers(cloudData.users);
           syncIdCounter(cloudData.users);
-          // Migrate any Base64 avatars to Supabase Storage in background.
+          // Migrate any Base64 avatars to Supabase Storage in background (skip in UI preview mode).
           // PERF-003: uploads run once per user at a time; the new URLs are saved in one request.
           const inFlight = avatarMigrationsRef.current;
           const toMigrate = cloudData.users.filter(
             (u) => u?.avatarUrl?.startsWith('data:image/') && !inFlight.has(u.id)
           );
-          if (toMigrate.length > 0) {
+          if (!isPreviewMode && toMigrate.length > 0) {
             toMigrate.forEach((u) => inFlight.add(u.id));
             Promise.all(
               toMigrate.map(async (cloudUser) => {
@@ -487,17 +512,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, []);
 
-  // Sync to LocalStorage (Offline Resilience). PERF-003: datasets are written debounced;
+  // Sync to LocalStorage (Offline Resilience; skipped during UI preview mode). PERF-003: datasets are written debounced;
   // the small auth keys (current user, is_authenticated) are still written immediately.
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_users`, users);
-  }, [users, cacheWriter]);
+  }, [users, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     // LOGIC-009: with no seed users, currentUser can be undefined before login.
     if (!currentUser) return;
     safeSetItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(currentUser));
-  }, [currentUser]);
+  }, [currentUser, isPreviewMode]);
 
   const retryCloudSync = useCallback(() => {
     if (!syncCloudDataRef.current) return;
@@ -506,48 +533,59 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, []);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     safeSetItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(isAuthenticated));
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_leads`, leads);
-  }, [leads, cacheWriter]);
+  }, [leads, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_projects`, projects);
-  }, [projects, cacheWriter]);
+  }, [projects, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_assignments`, assignments);
-  }, [assignments, cacheWriter]);
+  }, [assignments, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_certificates`, certificates);
-  }, [certificates, cacheWriter]);
+  }, [certificates, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_announcements`, announcements);
-  }, [announcements, cacheWriter]);
+  }, [announcements, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_payouts`, payouts);
-  }, [payouts, cacheWriter]);
+  }, [payouts, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_applicants`, applicants);
-  }, [applicants, cacheWriter]);
+  }, [applicants, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_settings`, settings);
-  }, [settings, cacheWriter]);
+  }, [settings, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_site_content`, siteContent);
-  }, [siteContent, cacheWriter]);
+  }, [siteContent, cacheWriter, isPreviewMode]);
 
   useEffect(() => {
+    if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_audit_logs`, auditLogs);
-  }, [auditLogs, cacheWriter]);
+  }, [auditLogs, cacheWriter, isPreviewMode]);
 
   // PERF-003: latest CMS content, so CMS writes can be built outside state updaters without
   // ever persisting an older copy (which could roll back newer edits in the database).
@@ -634,6 +672,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const updatedUser = { ...foundUser };
 
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
+    }
+    setDbPreviewReadOnly(false);
+    setIsPreviewMode(false);
     setCurrentUser(updatedUser);
     setIsAuthenticated(true);
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(true));
@@ -657,11 +700,46 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     const updatedUser = { ...foundUser };
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
+    }
+    setDbPreviewReadOnly(false);
+    setIsPreviewMode(false);
     setCurrentUser(updatedUser);
     setIsAuthenticated(true);
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(true));
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(updatedUser));
     return { success: true };
+  };
+
+  const enterPreviewRole = (tier: UserRoleTier) => {
+    if (!isLocalPreviewAllowed()) return;
+    const previewUser = getPreviewUserByTier(tier);
+    if (!previewUser) return;
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(PREVIEW_STORAGE_KEY, tier);
+    }
+    setDbPreviewReadOnly(true);
+    setIsPreviewMode(true);
+    setCurrentUser(previewUser);
+    setIsAuthenticated(true);
+  };
+
+  const exitPreviewMode = () => {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
+    }
+    setDbPreviewReadOnly(false);
+    setIsPreviewMode(false);
+    setIsAuthenticated(false);
+    const savedUser = localStorage.getItem(`${LOCAL_STORAGE_KEY}_current_user`);
+    if (savedUser) {
+      try {
+        setCurrentUser(JSON.parse(savedUser));
+        return;
+      } catch {}
+    }
+    setCurrentUser(users.find(u => u.roleTier === 'ceo' || u.isCeoMaster) || users[0]);
   };
 
 
@@ -752,6 +830,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
 
   const logout = () => {
+    if (isPreviewMode) {
+      exitPreviewMode();
+      return;
+    }
     setIsAuthenticated(false);
     localStorage.setItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(false));
   };
@@ -2306,6 +2388,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     <AppContext.Provider
       value={{
         isAuthenticated,
+        isPreviewMode,
         currentUser,
         currentTier,
         users,
@@ -2326,6 +2409,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         // Auth
         loginWithMemberId,
         loginWithSupabaseSession,
+        enterPreviewRole,
+        exitPreviewMode,
         logout,
         switchRole,
         changePassword,
