@@ -12,7 +12,6 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   title,
   description,
   action,
-  icon,
   className = '',
 }) => {
   return (
@@ -24,11 +23,6 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         borderRadius: 'var(--portal-radius-md)',
       }}
     >
-      {icon && (
-        <div className="mb-3" style={{ color: 'var(--portal-text-muted)' }}>
-          {icon}
-        </div>
-      )}
       <h3 className="text-sm font-semibold" style={{ color: 'var(--portal-text)' }}>
         {title}
       </h3>

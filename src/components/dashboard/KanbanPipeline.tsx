@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Lead, Project, PipelineStage, GroupId } from '../../types';
-import { 
-  PlusCircle, Filter, ChevronRight 
-} from 'lucide-react';
 import { ProjectDetailModal } from './ProjectDetailModal';
 import { NewLeadModal } from './NewLeadModal';
 
@@ -77,7 +74,6 @@ export const KanbanPipeline: React.FC = () => {
         <div className="flex items-center space-x-3">
           {/* Group Filter Pill Select */}
           <div className="flex items-center space-x-1 bg-[var(--bg-page)] p-1 rounded-xl border border-[var(--border-subtle)] text-xs">
-            <Filter className="w-3.5 h-3.5 text-[var(--text-muted)] ml-2" />
             <button
               onClick={() => setSelectedGroupFilter('all')}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${selectedGroupFilter === 'all' ? 'bg-[var(--brand-teal)] text-white font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-heading)]'}`}
@@ -97,10 +93,9 @@ export const KanbanPipeline: React.FC = () => {
 
           <button
             onClick={() => setIsNewLeadOpen(true)}
-            className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal)]-hover text-xs font-bold text-white shadow transition-all"
+            className="px-4 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal)]-hover text-xs font-bold text-white shadow transition-all"
           >
-            <PlusCircle className="w-4 h-4" />
-            <span>New Lead</span>
+            New Lead
           </button>
         </div>
       </div>
@@ -186,7 +181,6 @@ export const KanbanPipeline: React.FC = () => {
 
                         <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10px] text-[var(--text-dim)]">
                           <span className="truncate max-w-[100px]">{item.submittedBy}</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:translate-x-1 transition-transform" />
                         </div>
                       </div>
                     );

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { DollarSign, Shield, Users, RefreshCw, CheckCircle2, UserCheck, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { User } from '../../../types';
 
@@ -50,9 +49,8 @@ export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ 
     <div className="space-y-8">
       {/* Educational Banner */}
       <div className="p-6 rounded-3xl bg-gradient-to-r from-[var(--bg-surface)] to-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-3 shadow-md">
-        <div className="flex items-center space-x-2 text-xs font-bold text-[var(--brand-teal)] uppercase tracking-wider">
-          <Shield className="w-4 h-4" />
-          <span>How DigiHust Revenue Splits Work</span>
+        <div className="text-xs font-bold text-[var(--brand-teal)] uppercase tracking-wider">
+          How DigiHust Revenue Splits Work
         </div>
         <h2 className="font-display font-extrabold text-xl sm:text-2xl text-[var(--text-heading)]">
           Fair, Transparent Revenue Distribution
@@ -70,9 +68,8 @@ export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ 
         {/* Global Default Split Settings Form */}
         <form onSubmit={handleSaveGlobal} className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-5 shadow-xl">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-            <h3 className="font-display font-bold text-lg text-[var(--text-heading)] flex items-center gap-2">
-              <DollarSign className="w-5 h-5 text-[var(--brand-teal)]" />
-              <span>Company-Wide Baseline Policy</span>
+            <h3 className="font-display font-bold text-lg text-[var(--text-heading)]">
+              Company-Wide Baseline Policy
             </h3>
             <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold">Standard Baseline</span>
           </div>
@@ -174,9 +171,8 @@ export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ 
 
             <div className="flex items-center space-x-2">
               {savedSuccess && (
-                <span className="text-xs text-emerald-400 flex items-center gap-1 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Saved!</span>
+                <span className="text-xs text-emerald-400 font-bold">
+                  Saved
                 </span>
               )}
               <button
@@ -193,9 +189,8 @@ export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ 
         <div className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-5 shadow-xl flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-              <h3 className="font-display font-bold text-lg text-[var(--text-heading)] flex items-center gap-2">
-                <Users className="w-5 h-5 text-[var(--text-heading)]" />
-                <span>Custom Per-Person Overrides</span>
+              <h3 className="font-display font-bold text-lg text-[var(--text-heading)]">
+                Custom Per-Person Overrides
               </h3>
               <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold">
                 {usersWithOverrides.length} Configured
@@ -241,10 +236,10 @@ export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ 
                       </button>
                       <button
                         onClick={() => removeOverride(u.id)}
-                        className="p-1.5 rounded-lg hover:bg-rose-500/20 text-[var(--text-muted)] hover:text-rose-400"
+                        className="px-2.5 py-1.5 rounded-lg hover:bg-rose-500/20 text-[11px] font-medium text-[var(--text-muted)] hover:text-rose-400 cursor-pointer"
                         title="Reset to Global Default"
                       >
-                        <RefreshCw className="w-3.5 h-3.5" />
+                        Reset
                       </button>
                     </div>
                   </div>
@@ -253,11 +248,8 @@ export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ 
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-start space-x-2.5">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <span>
-              Per-person overrides apply when assigning this talent to new project scopes in the Kanban board.
-            </span>
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+            Per-person overrides apply when assigning this talent to new project scopes in the Kanban board.
           </div>
         </div>
 

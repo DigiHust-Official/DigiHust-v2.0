@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
-import { DollarSign, Download, Search, Filter } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 export const PayoutLedger: React.FC = () => {
   const { payouts } = useApp();
@@ -63,10 +63,9 @@ export const PayoutLedger: React.FC = () => {
 
         <button
           onClick={exportCSV}
-          className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--brand-teal)] transition-all shadow"
+          className="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--brand-teal)] transition-all shadow cursor-pointer"
         >
-          <Download className="w-4 h-4 text-[var(--brand-teal)]" />
-          <span>Export Ledger CSV</span>
+          Export Ledger CSV
         </button>
       </div>
 
@@ -113,7 +112,6 @@ export const PayoutLedger: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-1 bg-[var(--bg-page)] p-1 rounded-xl border border-[var(--border-subtle)] text-xs w-full sm:w-auto overflow-x-auto">
-          <Filter className="w-3.5 h-3.5 text-[var(--text-muted)] ml-2" />
           <button 
             onClick={() => setRoleFilter('all')}
             className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${roleFilter === 'all' ? 'bg-[var(--brand-teal)] text-white font-bold' : 'text-[var(--text-muted)] hover:text-[var(--text-heading)]'}`}

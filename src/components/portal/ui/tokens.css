@@ -1,78 +1,116 @@
-/* Portal Design Tokens — Neutral Light & Dark Support + Frosted Glass Top Navbar */
+/* Portal Design Tokens — Strictly Scoped to .dh-portal-shell (--p-*) */
 
 .dh-portal-shell {
-  --portal-radius-sm: 6px;
-  --portal-radius-md: 8px;
+  --p-radius-sm: 6px;
+  --p-radius-md: 8px;
 
-  --portal-space-1: 4px;
-  --portal-space-2: 8px;
-  --portal-space-3: 12px;
-  --portal-space-4: 16px;
-  --portal-space-5: 20px;
-  --portal-space-6: 24px;
-  --portal-space-8: 32px;
+  --p-space-1: 4px;
+  --p-space-2: 8px;
+  --p-space-3: 12px;
+  --p-space-4: 16px;
+  --p-space-5: 20px;
+  --p-space-6: 24px;
+  --p-space-8: 32px;
 
-  --portal-sidebar-w: 240px;
-  --portal-topbar-h: 48px;
+  --p-sidebar-w: 240px;
+  --p-topbar-h: 48px;
 
-  background-color: var(--portal-bg);
-  color: var(--portal-text);
+  background-color: var(--p-canvas);
+  color: var(--p-text);
   min-height: 100vh;
 }
 
-/* Light Mode Tokens */
+/* Light Theme (portal-scoped) */
 html[data-theme="light"] .dh-portal-shell,
 html.light .dh-portal-shell {
-  --portal-bg: #F8FAFC;
-  --portal-surface: #FFFFFF;
-  --portal-surface-subtle: #F1F5F9;
-  --portal-border: #E2E8F0;
-  --portal-border-strong: #CBD5E1;
+  --p-canvas: #EEF1F5;
+  --p-sidebar-bg: #E7EBF0;
+  --p-surface: #FFFFFF;
+  --p-surface-subtle: #F4F7FA;
+  --p-table-header-bg: #DDE3EA;
+  --p-section-bg: #E9EDF2;
+  --p-row-hover: #F4F7FA;
+  --p-border: #D0D7DF;
+  --p-border-strong: #B4BEC9;
 
-  --portal-text: #0F172A;
-  --portal-text-secondary: #475569;
-  --portal-text-muted: #64748B;
+  --p-text: #1B2430;
+  --p-text-2: #3F4A5A;
+  --p-text-3: #5B6779;
+  --p-input-bg: #FFFFFF;
 
-  --portal-accent: #1F7A8C;
-  --portal-accent-hover: #176372;
-  --portal-accent-soft: rgba(31, 122, 140, 0.08);
-  --portal-accent-contrast: #FFFFFF;
+  --p-accent: #1F7A8C;
+  --p-accent-hover: #176372;
+  --p-accent-soft: rgba(31, 122, 140, 0.12);
+  --p-accent-text: #145361;
+  --p-accent-contrast: #FFFFFF;
 
-  --portal-status-active: #15803D;
-  --portal-status-locked: #B45309;
-  --portal-status-danger: #B91C1C;
-  --portal-status-muted: #64748B;
+  --p-status-active: #15803D;
+  --p-status-locked: #B45309;
+  --p-status-danger: #B91C1C;
+  --p-status-muted: #5B6779;
 
-  --portal-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --portal-shadow-menu: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --p-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --p-shadow-menu: 0 4px 12px rgba(16, 24, 40, 0.10);
 }
 
-/* Dark Mode Tokens */
+/* Dark Theme (portal-scoped) */
 :root .dh-portal-shell,
 html[data-theme="dark"] .dh-portal-shell,
 html.dark .dh-portal-shell {
-  --portal-bg: var(--dh-bg, #0B161E);
-  --portal-surface: var(--dh-surface, #10202B);
-  --portal-surface-subtle: var(--dh-surface-alt, #162936);
-  --portal-border: rgba(255, 255, 255, 0.10);
-  --portal-border-strong: rgba(255, 255, 255, 0.20);
+  --p-canvas: #0B161E;
+  --p-sidebar-bg: #0E1C26;
+  --p-surface: #10202B;
+  --p-surface-subtle: #162936;
+  --p-table-header-bg: #1B3446;
+  --p-section-bg: #152B3A;
+  --p-row-hover: #152938;
+  --p-border: rgba(255, 255, 255, 0.14);
+  --p-border-strong: rgba(255, 255, 255, 0.26);
 
-  --portal-text: #F1F5F9;
-  --portal-text-secondary: #CBD5E1;
-  --portal-text-muted: #94A3B8;
+  --p-text: #E6EDF3;
+  --p-text-2: #C2CEDB;
+  --p-text-3: #92A4B8;
+  --p-input-bg: #0E1C26;
 
-  --portal-accent: #1F7A8C;
-  --portal-accent-hover: #2794AA;
-  --portal-accent-soft: rgba(46, 196, 214, 0.14);
-  --portal-accent-contrast: #FFFFFF;
+  --p-accent: #1F7A8C;
+  --p-accent-hover: #2794AA;
+  --p-accent-soft: rgba(46, 196, 214, 0.14);
+  --p-accent-text: #56D4E3;
+  --p-accent-contrast: #FFFFFF;
 
-  --portal-status-active: #4ADE80;
-  --portal-status-locked: #FBBF24;
-  --portal-status-danger: #F87171;
-  --portal-status-muted: #94A3B8;
+  --p-status-active: #4ADE80;
+  --p-status-locked: #FBBF24;
+  --p-status-danger: #F87171;
+  --p-status-muted: #92A4B8;
 
-  --portal-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --portal-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --p-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --p-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* Compatibility aliases inside portal shell */
+.dh-portal-shell {
+  --portal-bg: var(--p-canvas);
+  --portal-surface: var(--p-surface);
+  --portal-surface-subtle: var(--p-surface-subtle);
+  --portal-border: var(--p-border);
+  --portal-border-strong: var(--p-border-strong);
+  --portal-text: var(--p-text);
+  --portal-text-secondary: var(--p-text-2);
+  --portal-text-muted: var(--p-text-3);
+  --portal-accent: var(--p-accent);
+  --portal-accent-hover: var(--p-accent-hover);
+  --portal-accent-soft: var(--p-accent-soft);
+  --portal-accent-contrast: var(--p-accent-contrast);
+  --portal-status-active: var(--p-status-active);
+  --portal-status-locked: var(--p-status-locked);
+  --portal-status-danger: var(--p-status-danger);
+  --portal-status-muted: var(--p-status-muted);
+  --portal-radius-sm: var(--p-radius-sm);
+  --portal-radius-md: var(--p-radius-md);
+  --portal-shadow-sm: var(--p-shadow-sm);
+  --portal-shadow-menu: var(--p-shadow-menu);
+  --portal-sidebar-w: 240px;
+  --portal-topbar-h: 48px;
 }
 
 /* Main-Site Frosted Glass Pill Navbar inside Portal */
@@ -107,21 +145,21 @@ html.dark .dh-portal-shell {
 
 html[data-theme="light"] .dh-portal-nav-bar,
 html.light .dh-portal-nav-bar {
-  background: var(--dh-glass-bg, linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(223, 228, 233, 0.62)));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(244, 247, 250, 0.78));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  box-shadow: var(--dh-glass-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(105, 120, 133, 0.22), 0 0 0 1px rgba(118, 132, 145, 0.22), 0 14px 32px -16px rgba(20, 45, 60, 0.28), 0 2px 6px rgba(20, 45, 60, 0.06));
+  border: 1px solid var(--p-border);
+  box-shadow: var(--p-shadow-sm);
 }
 
 :root .dh-portal-nav-bar,
 html[data-theme="dark"] .dh-portal-nav-bar,
 html.dark .dh-portal-nav-bar {
-  background: var(--dh-glass-bg, linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04)));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: var(--dh-glass-shadow, inset 0 1px 0 rgba(255, 255, 255, 0.20), inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06), 0 16px 32px -16px rgba(0, 0, 0, 0.65));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.65);
 }
 
 .dh-portal-nav-divider {
@@ -134,11 +172,71 @@ html.dark .dh-portal-nav-bar {
 
 html[data-theme="light"] .dh-portal-nav-divider,
 html.light .dh-portal-nav-divider {
-  background-color: rgba(10, 31, 43, 0.14);
+  background-color: var(--p-border);
 }
 
 :root .dh-portal-nav-divider,
 html[data-theme="dark"] .dh-portal-nav-divider,
 html.dark .dh-portal-nav-divider {
   background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Text wrapping & clamp utilities (portal tables & cards) */
+.dh-name-wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  line-height: 1.3;
+  text-overflow: clip;
+}
+
+.dh-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.35;
+}
+
+/* Responsive Directory Table Columns (no horizontal scroll down to 360px) */
+.dh-portal-table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dh-col-check { width: 40px; }
+.dh-col-name { width: 24%; }
+.dh-col-id { width: 13%; }
+.dh-col-title { width: 24%; }
+.dh-col-squad { width: 20%; }
+.dh-col-status { width: 9%; }
+.dh-col-projects { width: 6%; }
+.dh-col-actions { width: 40px; }
+
+@media (max-width: 1099px) {
+  .dh-col-projects { display: none; }
+  .dh-col-name { width: 26%; }
+  .dh-col-title { width: 25%; }
+  .dh-col-squad { width: 22%; }
+  .dh-col-id { width: 15%; }
+  .dh-col-status { width: 12%; }
+}
+
+@media (max-width: 899px) {
+  .dh-col-squad { display: none; }
+  .dh-col-name { width: 32%; }
+  .dh-col-title { width: 30%; }
+  .dh-col-id { width: 22%; }
+  .dh-col-status { width: 16%; }
+}
+
+@media (max-width: 639px) {
+  .dh-col-title { display: none; }
+  .dh-col-name { width: 44%; }
+  .dh-col-id { width: 34%; }
+  .dh-col-status { width: 22%; }
 }

@@ -1,28 +1,23 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search,
-  Filter,
-  UserPlus,
-  Download,
   MoreHorizontal,
-  Star,
-  Shield,
-  Layers,
-  CheckSquare,
-  Square,
   ArrowUpDown,
-  Mail,
-  Phone,
-  AlertCircle,
-  Trash2,
-  Pin,
-  PinOff,
-  Crown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
-import { User, GroupId, UserRole, UserStatus } from '../../../types';
+import { User, GroupId, UserStatus } from '../../../types';
 import { realtimeSync } from '../../../lib/realtimeSync';
+import {
+  IdCell,
+  StatusText,
+  HIERARCHY_TIER_LABELS,
+  getHierarchyBucket,
+  getDisplayRoleLabel,
+  getUserStatusDisplay,
+  sortUsersByHierarchy,
+} from '../../portal/ui';
 
 interface PeopleDirectoryProps {
   onSelectUser: (user: User) => void;
@@ -43,8 +38,27 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [squadFilter, setSquadFilter] = useState<string>(isLeader && currentUser.groupId ? currentUser.groupId : 'all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [sortField, setSortField] = useState<'name' | 'earnings' | 'projects' | 'rating' | 'joined'>('name');
+  const [sortField, setSortField] = useState<'hierarchy' | 'name' | 'projects'>('hierarchy');
   const [sortAsc, setSortAsc] = useState(true);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (tableWrapRef.current && !tableWrapRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
 
   // Pinned Member IDs | read from SiteContent (Supabase-backed, cross-device)
   const pinnedIds: string[] = siteContent?.pinnedMemberIds || [];
@@ -67,12 +81,9 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
     showToast(isPinned ? 'Member unpinned.' : 'Member pinned to top.', 'info');
   };
 
-  // Helper to check CEO & Co-founders (Permanent Top Tier)
+  // Helper to check CEO (strictly real role/tier, never guessed from job title)
   const isCeoOrFounder = (u: User) => {
-    if (u.isCeoMaster || u.roleTier === 'ceo') return true;
-    const t = (u.title || '').toLowerCase();
-    const r = (u.role || '').toLowerCase();
-    return t.includes('ceo') || t.includes('founder') || t.includes('co-founder') || r.includes('ceo');
+    return u.isCeoMaster === true || u.roleTier === 'ceo';
   };
 
   // Selected row IDs for bulk actions
@@ -83,9 +94,9 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
   const [bulkSquadModal, setBulkSquadModal] = useState(false);
   const [bulkSquad, setBulkSquad] = useState<GroupId>('tech');
 
-  // Filtered and Sorted Users (CEO & Co-Founders first, then Pinned, then sorted)
+  // Filtered and Sorted Users (Hierarchy default, or active column sort)
   const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
+    const matching = users.filter((u) => {
       // Permission scoping: Leader can only view own squad
       if (isLeader && currentUser.groupId && u.groupId !== currentUser.groupId) {
         return false;
@@ -112,36 +123,19 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
       if (statusFilter !== 'all' && u.status !== statusFilter) return false;
 
       return true;
-    }).sort((a, b) => {
-      // 1. Leadership always top priority
-      const aLeader = isCeoOrFounder(a);
-      const bLeader = isCeoOrFounder(b);
-      if (aLeader && !bLeader) return -1;
-      if (!aLeader && bLeader) return 1;
+    });
 
-      // 2. Pinned members next (in exact chronological order they were pinned)
-      const aPinnedIdx = pinnedIds.indexOf(a.id);
-      const bPinnedIdx = pinnedIds.indexOf(b.id);
-      if (aPinnedIdx !== -1 && bPinnedIdx === -1) return -1;
-      if (aPinnedIdx === -1 && bPinnedIdx !== -1) return 1;
-      if (aPinnedIdx !== -1 && bPinnedIdx !== -1) return aPinnedIdx | bPinnedIdx;
+    if (sortField === 'hierarchy') {
+      return sortUsersByHierarchy(matching, pinnedIds);
+    }
 
-      // 3. Chosen field sorting
-      let valA: any = (a.name || '').toLowerCase();
-      let valB: any = (b.name || '').toLowerCase();
+    return [...matching].sort((a, b) => {
+      let valA: string | number = (a.name || '').toLowerCase();
+      let valB: string | number = (b.name || '').toLowerCase();
 
-      if (sortField === 'earnings') {
-        valA = a.totalEarnings;
-        valB = b.totalEarnings;
-      } else if (sortField === 'projects') {
-        valA = a.completedProjectsCount;
-        valB = b.completedProjectsCount;
-      } else if (sortField === 'rating') {
-        valA = a.rating;
-        valB = b.rating;
-      } else if (sortField === 'joined') {
-        valA = a.joinedAt || '';
-        valB = b.joinedAt || '';
+      if (sortField === 'projects') {
+        valA = a.completedProjectsCount || 0;
+        valB = b.completedProjectsCount || 0;
       }
 
       if (valA < valB) return sortAsc ? -1 : 1;
@@ -149,6 +143,26 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
       return 0;
     });
   }, [users, searchTerm, roleFilter, squadFilter, statusFilter, sortField, sortAsc, isLeader, currentUser, pinnedIds]);
+
+  const cycleColumnSort = (field: 'name' | 'projects') => {
+    if (sortField !== field) {
+      setSortField(field);
+      setSortAsc(true);
+    } else if (sortAsc) {
+      setSortAsc(false);
+    setSortField('hierarchy');
+    setSortAsc(true);
+    }
+  };
+
+  const bucketCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    filteredUsers.forEach((u) => {
+      const b = getHierarchyBucket(u);
+      counts[b] = (counts[b] || 0) + 1;
+    });
+    return counts;
+  }, [filteredUsers]);
 
   // Bulk Actions
   const toggleSelectAll = () => {
@@ -189,17 +203,16 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
       ? users.filter((u) => selectedIds.includes(u.id))
       : filteredUsers;
 
-    const headers = ['ID', 'Name', 'Email', 'Role', 'Squad', 'Status', 'Specialties', 'Earnings', 'Rating'];
+    const headers = ['ID', 'Name', 'Email', 'Role', 'Title', 'Squad', 'Status', 'Projects'];
     const rows = targetUsers.map((u) => [
-      u.id,
+      u.memberId || u.id,
       `"${u.name}"`,
       u.email,
-      u.role,
-      u.groupId || 'None',
+      getDisplayRoleLabel(u),
+      `"${u.title}"`,
+      u.groupId || 'Executive',
       u.status,
-      `"${u.specialties.join(', ')}"`,
-      u.totalEarnings,
-      u.rating,
+      u.completedProjectsCount || 0,
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
@@ -212,47 +225,56 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
     document.body.removeChild(link);
   };
 
-  const getStatusBadge = (st: UserStatus) => {
-    switch (st) {
-      case 'active':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Active</span>;
-      case 'on_leave':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">On Leave</span>;
-      case 'suspended':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">Suspended</span>;
-      case 'pending_onboarding':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">Pending Onboarding</span>;
-      case 'inactive':
-      default:
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/20 text-[var(--text-body)] border border-slate-500/30">Inactive</span>;
-    }
+  const renderStatus = (st: UserStatus) => {
+    const { label, tone } = getUserStatusDisplay(st);
+    return <StatusText label={label} tone={tone} />;
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
 
       {/* Top Search & Action Bar */}
-      <div className="p-5 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 shadow-xl">
-        
+      <div
+        className="p-3.5 border flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3"
+        style={{
+          backgroundColor: 'var(--portal-surface)',
+          borderColor: 'var(--portal-border)',
+          borderRadius: 'var(--portal-radius-md)',
+        }}
+      >
         {/* Search */}
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
+          <Search
+            className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--portal-text-muted)' }}
+          />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by name, email, role, or skill..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs placeholder:text-[var(--text-dim)] focus:outline-none focus:border-[var(--brand-teal)] transition-colors"
+            placeholder="Search by name, ID, email, or title..."
+            className="w-full pl-9 pr-3 py-1.5 border text-xs focus:outline-none transition-colors"
+            style={{
+              backgroundColor: 'var(--p-input-bg)',
+              borderColor: 'var(--p-border-strong)',
+              borderRadius: 'var(--p-radius-sm)',
+              color: 'var(--p-text)',
+            }}
           />
         </div>
 
         {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Role Filter */}
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-body)] text-xs font-semibold focus:outline-none focus:border-[var(--brand-teal)]"
+            className="px-2.5 py-1.5 border text-xs font-medium focus:outline-none"
+            style={{
+              backgroundColor: 'var(--p-input-bg)',
+              borderColor: 'var(--p-border-strong)',
+              borderRadius: 'var(--p-radius-sm)',
+              color: 'var(--p-text)',
+            }}
           >
             <option value="all">All Roles</option>
             <option value="management">Management</option>
@@ -261,12 +283,17 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
             <option value="intern">Interns</option>
           </select>
 
-          {/* Squad Filter (Scoped if Leader) */}
           {!isLeader && (
             <select
               value={squadFilter}
               onChange={(e) => setSquadFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-body)] text-xs font-semibold focus:outline-none focus:border-[var(--brand-teal)]"
+              className="px-2.5 py-1.5 border text-xs font-medium focus:outline-none"
+              style={{
+                backgroundColor: 'var(--p-input-bg)',
+                borderColor: 'var(--p-border-strong)',
+                borderRadius: 'var(--p-radius-sm)',
+                color: 'var(--p-text)',
+              }}
             >
               <option value="all">All Squads</option>
               {groups.map((g) => (
@@ -277,11 +304,16 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
             </select>
           )}
 
-          {/* Status Filter */}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-body)] text-xs font-semibold focus:outline-none focus:border-[var(--brand-teal)]"
+            className="px-2.5 py-1.5 border text-xs font-medium focus:outline-none"
+            style={{
+              backgroundColor: 'var(--p-input-bg)',
+              borderColor: 'var(--p-border-strong)',
+              borderRadius: 'var(--p-radius-sm)',
+              color: 'var(--p-text)',
+            }}
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -290,308 +322,451 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
             <option value="pending_onboarding">Pending Onboarding</option>
           </select>
 
-          {/* Export CSV */}
+          {sortField !== 'hierarchy' && (
+            <button
+              type="button"
+              onClick={() => {
+                setSortField('hierarchy');
+                setSortAsc(true);
+              }}
+              className="px-2.5 py-1.5 border text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-sm)',
+                color: 'var(--portal-text-secondary)',
+              }}
+            >
+              Reset Order
+            </button>
+          )}
+
           <button
+            type="button"
             onClick={exportToCSV}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] hover:bg-[var(--bg-subtle)] text-[var(--text-body)] text-xs font-bold transition-colors"
+            className="px-3 py-1.5 border text-xs font-medium cursor-pointer"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border)',
+              borderRadius: 'var(--portal-radius-sm)',
+              color: 'var(--portal-text)',
+            }}
             title="Export filtered records to CSV"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Export</span>
+            Export
           </button>
 
-          {/* Quick Invite (Management Only) */}
           {isManagement && (
             <button
+              type="button"
               onClick={onOpenQuickInvite}
-              className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md shadow-md transition-all"
+              className="px-3 py-1.5 text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: 'var(--portal-accent)',
+                color: 'var(--portal-accent-contrast)',
+                borderRadius: 'var(--portal-radius-sm)',
+              }}
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Invite Talent</span>
+              Invite Talent
             </button>
           )}
         </div>
       </div>
 
-      {/* Bulk Action Strip (When records are selected) */}
+      {/* Bulk Action Strip */}
       {selectedIds.length > 0 && isManagement && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="p-3 rounded-2xl bg-[var(--brand-teal)]/20 border border-[var(--brand-teal)]/40 flex flex-wrap items-center justify-between gap-3 text-xs"
+        <div
+          className="p-3 border flex flex-wrap items-center justify-between gap-3 text-xs"
+          style={{
+            backgroundColor: 'var(--portal-surface)',
+            borderColor: 'var(--portal-border)',
+            borderRadius: 'var(--portal-radius-md)',
+          }}
         >
-          <div className="flex items-center space-x-2 text-[var(--text-heading)] font-bold">
-            <CheckSquare className="w-4 h-4" />
-            <span>{selectedIds.length} person records selected</span>
-          </div>
+          <span className="font-medium" style={{ color: 'var(--portal-text)' }}>
+            {selectedIds.length} selected
+          </span>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setBulkStatusModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] font-bold"
+              className="px-2.5 py-1 border text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-sm)',
+                color: 'var(--portal-text)',
+              }}
             >
               Bulk Change Status
             </button>
             <button
+              type="button"
               onClick={() => setBulkSquadModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] font-bold"
+              className="px-2.5 py-1 border text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-sm)',
+                color: 'var(--portal-text)',
+              }}
             >
               Bulk Reassign Squad
             </button>
             <button
+              type="button"
               onClick={exportToCSV}
-              className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] font-bold"
+              className="px-2.5 py-1 border text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-sm)',
+                color: 'var(--portal-text)',
+              }}
             >
               Export Selected
             </button>
           </div>
-        </motion.div>
+        </div>
       )}
 
-      {/* People Table */}
-      <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden shadow-2xl">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] font-bold uppercase tracking-wider text-[10px]">
-                {isManagement && (
-                  <th className="p-4 w-10 text-center">
-                    <button onClick={toggleSelectAll}>
-                      {selectedIds.length === filteredUsers.length && filteredUsers.length > 0 ? (
-                        <CheckSquare className="w-4 h-4 text-[var(--brand-teal)]" />
-                      ) : (
-                        <Square className="w-4 h-4 text-slate-600" />
-                      )}
-                    </button>
-                  </th>
-                )}
+      {/* People Table: checkbox | Name | ID | Title | Squad | Status | Projects | Actions */}
+      <div
+        ref={tableWrapRef}
+        className="border"
+        style={{
+          backgroundColor: 'var(--p-surface)',
+          borderColor: 'var(--p-border)',
+          borderRadius: 'var(--p-radius-md)',
+          boxShadow: 'var(--p-shadow-sm)',
+        }}
+      >
+        <table className="dh-portal-table text-left text-xs">
+          <thead>
+            <tr
+              className="text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--p-table-header-bg)',
+                color: 'var(--p-text)',
+              }}
+            >
+              {isManagement && (
                 <th
-                  onClick={() => {
-                    setSortField('name');
-                    setSortAsc(!sortAsc);
+                  className="dh-col-check sticky top-0 z-10 px-2.5 py-2.5 text-center border-b"
+                  style={{
+                    backgroundColor: 'var(--p-table-header-bg)',
+                    borderColor: 'var(--p-border-strong)',
                   }}
-                  className="p-4 cursor-pointer hover:text-[var(--text-heading)]"
                 >
-                  <span className="flex items-center gap-1">
-                    <span>Name & Title</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-50" />
-                  </span>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.length === filteredUsers.length && filteredUsers.length > 0}
+                    onChange={toggleSelectAll}
+                    className="w-3.5 h-3.5 cursor-pointer align-middle accent-[var(--p-accent)]"
+                    aria-label="Select all"
+                  />
                 </th>
-                <th className="p-4">Role</th>
-                <th className="p-4">Squad</th>
-                <th className="p-4">Status</th>
-                <th className="p-4">Skills</th>
-                <th
-                  onClick={() => {
-                    setSortField('projects');
-                    setSortAsc(!sortAsc);
-                  }}
-                  className="p-4 cursor-pointer hover:text-[var(--text-heading)] text-center"
+              )}
+              <th
+                onClick={() => cycleColumnSort('name')}
+                className="dh-col-name sticky top-0 z-10 px-3 py-2.5 cursor-pointer select-none border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <span>Name</span>
+                  {sortField === 'name' ? (
+                    sortAsc ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+                  ) : (
+                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                  )}
+                </span>
+              </th>
+              <th
+                className="dh-col-id sticky top-0 z-10 px-3 py-2.5 border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                ID
+              </th>
+              <th
+                className="dh-col-title sticky top-0 z-10 px-3 py-2.5 border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                Title
+              </th>
+              <th
+                className="dh-col-squad sticky top-0 z-10 px-3 py-2.5 border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                Squad
+              </th>
+              <th
+                className="dh-col-status sticky top-0 z-10 px-3 py-2.5 border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                Status
+              </th>
+              <th
+                onClick={() => cycleColumnSort('projects')}
+                className="dh-col-projects sticky top-0 z-10 px-3 py-2.5 text-right cursor-pointer select-none border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                <span className="inline-flex items-center justify-end gap-1">
+                  <span>Projects</span>
+                  {sortField === 'projects' ? (
+                    sortAsc ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+                  ) : (
+                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                  )}
+                </span>
+              </th>
+              <th
+                className="dh-col-actions sticky top-0 z-10 px-2 py-2.5 text-right border-b"
+                style={{
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  color: 'var(--p-text)',
+                }}
+              >
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredUsers.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={isManagement ? 8 : 7}
+                  className="p-8 text-center text-xs"
+                  style={{ color: 'var(--p-text-3)' }}
                 >
-                  <span className="flex items-center justify-center gap-1">
-                    <span>Projects</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-50" />
-                  </span>
-                </th>
-                <th
-                  onClick={() => {
-                    setSortField('rating');
-                    setSortAsc(!sortAsc);
-                  }}
-                  className="p-4 cursor-pointer hover:text-[var(--text-heading)] text-center"
-                >
-                  <span className="flex items-center justify-center gap-1">
-                    <span>Rating</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-50" />
-                  </span>
-                </th>
-                <th className="p-4 text-center">Action</th>
+                  No matching persons found in the directory.
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1e4a5d]/60 text-[var(--text-body)]">
-              {filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="p-8 text-center text-[var(--text-muted)]">
-                    No matching persons found in the directory.
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((person) => {
-                  const group = groups.find((g) => g.id === person.groupId);
-                  const isSelected = selectedIds.includes(person.id);
+            ) : (
+              filteredUsers.map((person, idx) => {
+                const group = groups.find((g) => g.id === person.groupId);
+                const isSelected = selectedIds.includes(person.id);
+                const currentBucket = getHierarchyBucket(person);
+                const prevBucket = idx > 0 ? getHierarchyBucket(filteredUsers[idx - 1]) : -1;
+                const showTierDivider = sortField === 'hierarchy' && currentBucket !== prevBucket;
+                const menuOpen = openMenuId === person.id;
+                const isPinned = pinnedIds.includes(person.id);
+                const squadLabel = group ? group.name : 'Executive';
 
-                  return (
+                return (
+                  <React.Fragment key={person.id}>
+                    {showTierDivider && (
+                      <tr>
+                        <td
+                          colSpan={isManagement ? 8 : 7}
+                          className="px-3 py-2 text-[13px] font-semibold border-t border-b"
+                          style={{
+                            backgroundColor: 'var(--p-section-bg)',
+                            borderColor: 'var(--p-border-strong)',
+                            color: 'var(--p-text)',
+                          }}
+                        >
+                          <span>{HIERARCHY_TIER_LABELS[currentBucket]}</span>
+                          <span className="ml-2 font-normal text-xs" style={{ color: 'var(--p-text-3)' }}>
+                            {bucketCounts[currentBucket] || 0}
+                          </span>
+                        </td>
+                      </tr>
+                    )}
                     <tr
-                      key={person.id}
                       onClick={() => onSelectUser(person)}
-                      className={`hover:bg-[var(--brand-teal)]/10 cursor-pointer transition-colors ${
-                        isSelected ? 'bg-[var(--brand-teal)]/15' : ''
-                      }`}
+                      className="border-b last:border-b-0 hover:bg-[var(--p-row-hover)] cursor-pointer transition-colors"
+                      style={{
+                        borderColor: 'var(--p-border)',
+                        backgroundColor: isSelected ? 'var(--p-accent-soft)' : undefined,
+                      }}
                     >
                       {isManagement && (
                         <td
-                          className="p-4 text-center"
+                          className="dh-col-check px-2.5 py-2.5 text-center align-middle"
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleSelectUser(person.id);
                           }}
                         >
-                          {isSelected ? (
-                            <CheckSquare className="w-4 h-4 text-[var(--brand-teal)]" />
-                          ) : (
-                            <Square className="w-4 h-4 text-slate-600" />
-                          )}
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {}}
+                            className="w-3.5 h-3.5 cursor-pointer align-middle accent-[var(--p-accent)]"
+                            aria-label={`Select ${person.name}`}
+                          />
                         </td>
                       )}
 
-                      {/* Name & Avatar */}
-                      <td className="p-4">
-                        <div className="flex items-center space-x-3">
-                          <div className="relative shrink-0">
-                            <img
-                              src={person.avatarUrl}
-                              alt={person.name}
-                              className="w-9 h-9 rounded-xl object-cover ring-1 ring-[var(--border-subtle)]"
-                            />
-                            {isCeoOrFounder(person) && (
-                              <span className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-amber-400 text-slate-950 shadow">
-                                <Crown className="w-2.5 h-2.5 fill-current" />
-                              </span>
-                            )}
-                            {!isCeoOrFounder(person) && pinnedIds.includes(person.id) && (
-                              <span className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-[var(--brand-teal)] text-white shadow">
-                                <Pin className="w-2.5 h-2.5 fill-current" />
-                              </span>
-                            )}
-                          </div>
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="font-bold text-[var(--text-heading)] text-sm">{person.name}</p>
-                              {isCeoOrFounder(person) && (
-                                <span className="px-1.5 py-0.2 rounded bg-amber-400/15 text-amber-500 border border-amber-400/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-0.5">
-                                  <Crown className="w-2.5 h-2.5" /> Leadership
-                                </span>
-                              )}
-                              {!isCeoOrFounder(person) && pinnedIds.includes(person.id) && (
-                                <span className="px-1.5 py-0.2 rounded bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--brand-teal)]/30 text-[9px] font-extrabold uppercase tracking-wider flex items-center gap-0.5">
-                                  <Pin className="w-2.5 h-2.5 fill-current" /> Pinned
-                                </span>
-                              )}
-                              {person.memberId && (
-                                <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                                  {person.memberId}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-[var(--text-muted)]">{person.title}</p>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Role */}
-                      <td className="p-4">
-                        <span className="px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-body)] uppercase tracking-wide">
-                          {person.role.replace('_', ' ')}
-                        </span>
-                      </td>
-
-                      {/* Squad */}
-                      <td className="p-4">
-                        {group ? (
-                          <span className="text-xs font-semibold text-[var(--text-heading)]">
-                            {group.name}
+                      {/* Name: 32px round avatar + full name (wraps up to 2 lines, never ellipsis) */}
+                      <td className="dh-col-name px-3 py-2.5 align-middle">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={person.avatarUrl}
+                            alt={person.name}
+                            className="w-8 h-8 rounded-full object-cover shrink-0 border"
+                            style={{ borderColor: 'var(--p-border)' }}
+                          />
+                          <span
+                            className="dh-name-wrap font-medium text-[13px]"
+                            style={{ color: 'var(--p-text)' }}
+                            title={person.name}
+                          >
+                            {person.name}
                           </span>
-                        ) : (
-                          <span className="text-xs text-[var(--text-dim)]">Executive</span>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="p-4">{getStatusBadge(person.status)}</td>
-
-                      {/* Skills */}
-                      <td className="p-4">
-                        <div className="flex flex-wrap gap-1 max-w-xs">
-                          {person.specialties.slice(0, 2).map((s) => (
-                            <span
-                              key={s}
-                              className="px-1.5 py-0.5 rounded bg-[var(--bg-page)] text-[var(--text-body)] text-[10px] border border-[var(--border-subtle)]"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                          {person.specialties.length > 2 && (
-                            <span className="text-[10px] text-[var(--text-dim)] font-bold">
-                              +{person.specialties.length | 2}
-                            </span>
-                          )}
                         </div>
                       </td>
 
-                      {/* Completed Projects */}
-                      <td className="p-4 text-center font-bold text-[var(--text-heading)]">
+                      {/* ID: plain monospace 13px copyable */}
+                      <td className="dh-col-id px-3 py-2.5 align-middle">
+                        <IdCell value={person.memberId} />
+                      </td>
+
+                      {/* Title: clamped to 2 lines with full title tooltip */}
+                      <td
+                        className="dh-col-title px-3 py-2.5 align-middle"
+                        style={{ color: 'var(--p-text-2)' }}
+                        title={person.title || ''}
+                      >
+                        <span className="dh-clamp-2 text-xs">{person.title || '—'}</span>
+                      </td>
+
+                      {/* Squad: clamped to 2 lines with full squad tooltip */}
+                      <td
+                        className="dh-col-squad px-3 py-2.5 align-middle"
+                        style={{ color: 'var(--p-text-2)' }}
+                        title={squadLabel}
+                      >
+                        <span className="dh-clamp-2 text-xs">{squadLabel}</span>
+                      </td>
+
+                      {/* Status: 6px dot + plain text */}
+                      <td className="dh-col-status px-3 py-2.5 align-middle whitespace-nowrap">
+                        {renderStatus(person.status)}
+                      </td>
+
+                      {/* Projects */}
+                      <td
+                        className="dh-col-projects px-3 py-2.5 text-right align-middle tabular-nums"
+                        style={{ color: 'var(--p-text)' }}
+                      >
                         {person.completedProjectsCount || 0}
                       </td>
 
-                      {/* Rating */}
-                      <td className="p-4 text-center">
-                        <span className="inline-flex items-center gap-0.5 text-emerald-400 font-bold">
-                          <Star className="w-3 h-3 fill-emerald-400" />
-                          <span>{person.rating}</span>
-                        </span>
-                      </td>
-
-                      {/* Action */}
-                      <td className="p-4 text-center" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-center gap-1.5">
-                          {/* Pin/Unpin Button for Management (Non-leadership members) */}
-                          {isManagement && !isCeoOrFounder(person) && (
-                            <button
-                              onClick={(e) => togglePinUser(person.id, e)}
-                              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                                pinnedIds.includes(person.id)
-                                  ? 'bg-[var(--brand-teal)] text-white border-[var(--brand-teal)]'
-                                  : 'bg-[var(--bg-subtle)] hover:bg-[var(--bg-page)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)]'
-                              }`}
-                              title={pinnedIds.includes(person.id) ? 'Unpin member' : 'Pin member to top of directory'}
-                            >
-                              {pinnedIds.includes(person.id) ? (
-                                <PinOff className="w-3.5 h-3.5" />
-                              ) : (
-                                <Pin className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          )}
+                      {/* Actions: single "..." menu */}
+                      <td
+                        className="dh-col-actions px-2 py-2.5 text-right align-middle relative"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-block relative">
                           <button
-                            onClick={() => onSelectUser(person)}
-                            className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--text-body)] hover:text-[var(--text-heading)] transition-colors cursor-pointer"
-                            title={`View & edit ${person.name}'s profile`}
+                            type="button"
+                            aria-label={`Actions for ${person.name}`}
+                            aria-expanded={menuOpen}
+                            onClick={() => setOpenMenuId(menuOpen ? null : person.id)}
+                            className="p-1 border cursor-pointer"
+                            style={{
+                              borderRadius: 'var(--p-radius-sm)',
+                              borderColor: menuOpen ? 'var(--p-border-strong)' : 'transparent',
+                              backgroundColor: menuOpen ? 'var(--p-surface-subtle)' : 'transparent',
+                              color: 'var(--p-text-3)',
+                            }}
                           >
-                            Profile
+                            <MoreHorizontal className="w-4 h-4" />
                           </button>
-                          {isManagement && person.id !== currentUser.id && (
-                            <button
-                              onClick={() => {
-                                if (confirm(`Permanently remove ${person.name} (${person.title || person.role}) from the platform database and website team roster?`)) {
-                                  deleteUserAccount(person.id);
-                                }
+
+                          {menuOpen && (
+                            <div
+                              className="absolute right-0 mt-1 w-40 border py-1 z-30 text-left"
+                              style={{
+                                backgroundColor: 'var(--p-surface)',
+                                borderColor: 'var(--p-border)',
+                                borderRadius: 'var(--p-radius-md)',
+                                boxShadow: 'var(--p-shadow-menu)',
                               }}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-[11px] font-bold text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
-                              title={`Remove ${person.name}`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Remove</span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onSelectUser(person);
+                                }}
+                                className="w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-[var(--p-row-hover)] cursor-pointer"
+                                style={{ color: 'var(--p-text)' }}
+                              >
+                                Profile
+                              </button>
+
+                              {isManagement && !isCeoOrFounder(person) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    setOpenMenuId(null);
+                                    togglePinUser(person.id, e);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-[var(--p-row-hover)] cursor-pointer"
+                                  style={{ color: 'var(--p-text)' }}
+                                >
+                                  {isPinned ? 'Unpin' : 'Pin'}
+                                </button>
+                              )}
+
+                              {isManagement && person.id !== currentUser.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    if (
+                                      confirm(
+                                        `Permanently remove ${person.name} (${person.title || person.role}) from the platform database and website team roster?`
+                                      )
+                                    ) {
+                                      deleteUserAccount(person.id);
+                                    }
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-[var(--p-row-hover)] cursor-pointer"
+                                  style={{ color: 'var(--p-status-danger)' }}
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  </React.Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </table>
       </div>
 
       {/* Bulk Status Modal */}

@@ -1,19 +1,8 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  UserCheck,
-  CheckCircle2,
-  XCircle,
-  HelpCircle,
-  ExternalLink,
-  Calendar,
-  Award,
-  BookOpen,
-  Filter,
-  MessageSquare,
-} from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { Applicant, GroupId, UserRole } from '../../../types';
+import { StatusText, Tag } from '../../portal/ui';
 
 export const ApplicantWorkflowQueue: React.FC = () => {
   const { applicants, groups, currentUser, approveApplicant, rejectApplicant, requestMoreInfoApplicant } = useApp();
@@ -54,13 +43,13 @@ export const ApplicantWorkflowQueue: React.FC = () => {
   const getStatusBadge = (status: Applicant['status']) => {
     switch (status) {
       case 'pending':
-        return <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Pending Review</span>;
+        return <StatusText label="Pending Review" tone="locked" />;
       case 'more_info_requested':
-        return <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Follow-up Flagged</span>;
+        return <StatusText label="Follow-up Flagged" tone="accent" />;
       case 'approved':
-        return <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Approved to Roster</span>;
+        return <StatusText label="Approved to Roster" tone="active" />;
       case 'rejected':
-        return <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">Archived / Rejected</span>;
+        return <StatusText label="Archived / Rejected" tone="danger" />;
     }
   };
 
@@ -80,11 +69,10 @@ export const ApplicantWorkflowQueue: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setFilterTab(tab.id as any)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                filterTab === tab.id
-                  ? 'bg-[var(--brand-teal)] text-white shadow-md'
-                  : 'bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-heading)] border border-[var(--border-subtle)]'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${filterTab === tab.id
+                ? 'bg-[var(--brand-teal)] text-white shadow-md'
+                : 'bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-heading)] border border-[var(--border-subtle)]'
+                }`}
             >
               <span>{tab.label}</span>
               <span className="px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
@@ -120,19 +108,13 @@ export const ApplicantWorkflowQueue: React.FC = () => {
                   <div className="flex items-start justify-between gap-3 mb-2">
                     <div>
                       <div className="flex items-center space-x-2 mb-1">
-                        <span className="text-[10px] uppercase font-extrabold px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-body)]">
-                          {app.digiskillId}
-                        </span>
                         {getStatusBadge(app.status)}
                       </div>
                       <h3 className="font-display font-extrabold text-xl text-[var(--text-heading)]">{app.name}</h3>
-                      <p className="text-xs text-[var(--text-body)] font-medium">{app.digiskillCourse} Candidate</p>
                     </div>
 
                     {group && (
-                      <span className="text-[11px] font-bold text-[var(--text-heading)] bg-[var(--brand-teal)]/20 px-2.5 py-1 rounded-xl border border-[var(--brand-teal)]/40">
-                        {group.name}
-                      </span>
+                      <Tag>{group.name}</Tag>
                     )}
                   </div>
 
@@ -171,10 +153,9 @@ export const ApplicantWorkflowQueue: React.FC = () => {
                       href={app.portfolioUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center space-x-1 text-xs font-bold text-[var(--brand-teal)] hover:underline"
+                      className="inline-flex items-center text-xs font-bold text-[var(--brand-teal)] hover:underline"
                     >
-                      <span>View Portfolio / GitHub</span>
-                      <ExternalLink className="w-3 h-3" />
+                      View Portfolio / GitHub
                     </a>
                   )}
 
@@ -198,37 +179,33 @@ export const ApplicantWorkflowQueue: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => handleApprove(app.id, app.preferredGroupId, 'freelancer')}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-colors flex items-center space-x-1 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-colors cursor-pointer"
                         title="Approve as full Specialist member"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Approve Specialist</span>
+                        Approve Specialist
                       </button>
 
                       <button
                         onClick={() => handleApprove(app.id, app.preferredGroupId, 'intern')}
-                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-md transition-colors flex items-center space-x-1 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-md transition-colors cursor-pointer"
                         title="Approve as Intern Specialist"
                       >
-                        <Award className="w-3.5 h-3.5" />
-                        <span>Approve Intern</span>
+                        Approve Intern
                       </button>
 
                       <button
                         onClick={() => setInfoModalAppId(app.id)}
-                        className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 font-bold text-xs transition-colors flex items-center space-x-1 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 font-bold text-xs transition-colors cursor-pointer"
                       >
-                        <HelpCircle className="w-3.5 h-3.5" />
-                        <span>Request Info</span>
+                        Request Info
                       </button>
                     </div>
 
                     <button
                       onClick={() => setRejectModalAppId(app.id)}
-                      className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 font-bold text-xs transition-colors flex items-center space-x-1"
+                      className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 font-bold text-xs transition-colors"
                     >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Reject</span>
+                      Reject
                     </button>
                   </div>
                 )}

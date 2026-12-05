@@ -1,8 +1,7 @@
 import React from 'react';
-import { motion } from 'framer-motion';
-import { Users, Star, Award, Code, Palette, Cpu, TrendingUp, ShieldCheck, ArrowRight } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
-import { Group, User } from '../../../types';
+import { User } from '../../../types';
+import { Tag } from '../../portal/ui';
 
 interface SquadMatrixViewProps {
   onSelectUser: (user: User) => void;
@@ -10,20 +9,6 @@ interface SquadMatrixViewProps {
 
 export const SquadMatrixView: React.FC<SquadMatrixViewProps> = ({ onSelectUser }) => {
   const { groups, users, projects } = useApp();
-
-  const getGroupIcon = (iconName: string) => {
-    switch (iconName) {
-      case 'Code':
-        return <Code className="w-5 h-5" />;
-      case 'Palette':
-        return <Palette className="w-5 h-5" />;
-      case 'Cpu':
-        return <Cpu className="w-5 h-5" />;
-      case 'TrendingUp':
-      default:
-        return <TrendingUp className="w-5 h-5" />;
-    }
-  };
 
   return (
     <div className="space-y-8">
@@ -34,55 +19,83 @@ export const SquadMatrixView: React.FC<SquadMatrixViewProps> = ({ onSelectUser }
           const activeProjects = projects.filter((p) => p.groupId === group.id && p.status !== 'paid');
 
           return (
-            <motion.div
+            <div
               key={group.id}
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl flex flex-col justify-between space-y-6"
+              className="p-6 border flex flex-col justify-between space-y-6"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
               <div>
                 {/* Squad Header */}
-                <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-2xl bg-[var(--brand-teal)]/20 border border-[var(--brand-teal)]/40 flex items-center justify-center text-[var(--text-heading)]">
-                      {getGroupIcon(group.iconName)}
-                    </div>
-                    <div>
-                      <h3 className="font-display font-extrabold text-lg text-[var(--text-heading)]">{group.name}</h3>
-                      <p className="text-xs text-[var(--text-muted)]">{group.description}</p>
-                    </div>
+                <div
+                  className="flex items-center justify-between pb-4 border-b"
+                  style={{ borderColor: 'var(--portal-border)' }}
+                >
+                  <div>
+                    <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                      {group.name}
+                    </h3>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--portal-text-muted)' }}>
+                      {group.description}
+                    </p>
                   </div>
 
-                  <div className="text-right">
-                    <span className="text-[10px] uppercase font-bold text-[var(--text-muted)] block">Active Projects</span>
-                    <span className="font-extrabold text-sm text-cyan-400">{activeProjects.length} Sprints</span>
+                  <div className="text-right shrink-0">
+                    <span className="text-xs block" style={{ color: 'var(--portal-text-muted)' }}>
+                      Active Projects
+                    </span>
+                    <span className="font-semibold text-sm" style={{ color: 'var(--portal-text)' }}>
+                      {activeProjects.length} Sprints
+                    </span>
                   </div>
                 </div>
 
                 {/* Group Leader Spotlight */}
                 {leader && (
-                  <div className="mt-5 p-4 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] flex items-center justify-between gap-4">
-                    <div className="flex items-center space-x-3.5">
+                  <div
+                    className="mt-4 p-3.5 border flex items-center justify-between gap-4"
+                    style={{
+                      backgroundColor: 'var(--portal-bg)',
+                      borderColor: 'var(--portal-border)',
+                      borderRadius: 'var(--portal-radius-sm)',
+                    }}
+                  >
+                    <div className="flex items-center space-x-3">
                       <img
                         src={leader.avatarUrl}
                         alt={leader.name}
-                        className="w-12 h-12 rounded-xl object-cover ring-2 ring-[var(--brand-teal)]"
+                        className="w-10 h-10 rounded-full object-cover border"
+                        style={{ borderColor: 'var(--portal-border)' }}
                       />
                       <div>
                         <div className="flex items-center space-x-2">
-                          <span className="text-[9px] uppercase font-extrabold px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300">
-                            Designated Group Leader
+                          <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
+                            Group Leader
                           </span>
-                          <span className="text-[11px] text-[var(--text-muted)]">{leader.digiskillBatch}</span>
                         </div>
-                        <h4 className="font-bold text-sm text-[var(--text-heading)] mt-0.5">{leader.name}</h4>
-                        <p className="text-xs text-[var(--text-body)]">{leader.title}</p>
+                        <h4 className="font-semibold text-sm" style={{ color: 'var(--portal-text)' }}>
+                          {leader.name}
+                        </h4>
+                        <p className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                          {leader.title}
+                        </p>
                       </div>
                     </div>
 
                     <button
+                      type="button"
                       onClick={() => onSelectUser(leader)}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle)] text-xs font-bold text-[var(--text-heading)] border border-[var(--border-subtle)] transition-colors"
+                      className="px-3 py-1.5 border text-xs font-medium cursor-pointer"
+                      style={{
+                        borderRadius: 'var(--portal-radius-sm)',
+                        backgroundColor: 'var(--portal-surface)',
+                        borderColor: 'var(--portal-border)',
+                        color: 'var(--portal-text)',
+                      }}
                     >
                       Inspect
                     </button>
@@ -90,34 +103,45 @@ export const SquadMatrixView: React.FC<SquadMatrixViewProps> = ({ onSelectUser }
                 )}
 
                 {/* Squad Members Roster */}
-                <div className="mt-5 space-y-3">
-                  <div className="flex items-center justify-between text-xs text-[var(--text-muted)] font-bold uppercase tracking-wider">
+                <div className="mt-4 space-y-2.5">
+                  <div
+                    className="flex items-center justify-between text-xs font-medium"
+                    style={{ color: 'var(--portal-text-muted)' }}
+                  >
                     <span>Squad Specialists ({squadMembers.length})</span>
-                    <span>Rating</span>
+                    <span>Projects</span>
                   </div>
 
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                     {squadMembers.map((member) => (
                       <div
                         key={member.id}
                         onClick={() => onSelectUser(member)}
-                        className="p-2.5 rounded-xl bg-[var(--bg-page)]/60 hover:bg-[var(--bg-page)] border border-[var(--border-subtle)]/50 hover:border-[var(--brand-teal)] flex items-center justify-between cursor-pointer transition-colors text-xs"
+                        className="p-2.5 border hover:bg-[var(--portal-surface-subtle)] flex items-center justify-between cursor-pointer transition-colors text-xs"
+                        style={{
+                          backgroundColor: 'var(--portal-surface)',
+                          borderColor: 'var(--portal-border)',
+                          borderRadius: 'var(--portal-radius-sm)',
+                        }}
                       >
-                        <div className="flex items-center space-x-2.5">
+                        <div className="flex items-center space-x-2.5 min-w-0">
                           <img
                             src={member.avatarUrl}
                             alt={member.name}
-                            className="w-7 h-7 rounded-lg object-cover"
+                            className="w-7 h-7 rounded-full object-cover shrink-0"
                           />
-                          <div>
-                            <p className="font-bold text-[var(--text-heading)]">{member.name}</p>
-                            <p className="text-[10px] text-[var(--text-muted)]">{member.title}</p>
+                          <div className="min-w-0">
+                            <p className="font-medium truncate" style={{ color: 'var(--portal-text)' }}>
+                              {member.name}
+                            </p>
+                            <p className="text-xs truncate" style={{ color: 'var(--portal-text-muted)' }}>
+                              {member.title}
+                            </p>
                           </div>
                         </div>
 
-                        <span className="flex items-center gap-0.5 text-emerald-400 font-bold text-xs">
-                          <Star className="w-3 h-3 fill-emerald-400" />
-                          <span>{member.rating}</span>
+                        <span className="tabular-nums text-xs shrink-0" style={{ color: 'var(--portal-text-secondary)' }}>
+                          {member.completedProjectsCount || 0}
                         </span>
                       </div>
                     ))}
@@ -126,17 +150,15 @@ export const SquadMatrixView: React.FC<SquadMatrixViewProps> = ({ onSelectUser }
               </div>
 
               {/* Specialties Strip */}
-              <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap gap-1.5">
+              <div
+                className="pt-3 border-t flex flex-wrap gap-1.5"
+                style={{ borderColor: 'var(--portal-border)' }}
+              >
                 {group.specialties.map((s) => (
-                  <span
-                    key={s}
-                    className="px-2 py-0.5 rounded-md bg-[var(--bg-page)] text-[var(--text-body)] text-[10px] border border-[var(--border-subtle)]"
-                  >
-                    {s}
-                  </span>
+                  <Tag key={s}>{s}</Tag>
                 ))}
               </div>
-            </motion.div>
+            </div>
           );
         })}
       </div>

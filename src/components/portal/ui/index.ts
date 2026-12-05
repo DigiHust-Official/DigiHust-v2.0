@@ -6,4 +6,12 @@ export { IdCell } from './IdCell';
 export { StatusText } from './StatusText';
 export type { StatusTone } from './StatusText';
 export { EmptyState } from './EmptyState';
-export { PreviewBar } from './PreviewBar';
+export { Tag } from './Tag';
+export {
+  HIERARCHY_TIER_LABELS,
+  getHierarchyBucket,
+  getDisplayRoleLabel,
+  getUserStatusDisplay,
+  sortUsersByHierarchy,
+  formatJoinedDate,
+} from './hierarchy';

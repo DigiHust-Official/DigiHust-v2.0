@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Calculator, Copy, Check, Info } from 'lucide-react';
+import { X } from 'lucide-react';
 
 interface Props {
   onClose: () => void;
@@ -47,14 +47,9 @@ Generated via DigiHust Financial Architecture.`;
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4 mb-6">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-[var(--brand-teal)] flex items-center justify-center text-white">
-              <Calculator className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-display font-extrabold text-xl text-[var(--text-heading)]">DigiHust Revenue Split Engine</h2>
-              <p className="text-xs text-[var(--text-muted)]">Interactive financial calculator matching baseline community percentage rules</p>
-            </div>
+          <div>
+            <h2 className="font-display font-extrabold text-xl text-[var(--text-heading)]">DigiHust Revenue Split Engine</h2>
+            <p className="text-xs text-[var(--text-muted)]">Interactive financial calculator matching baseline community percentage rules</p>
           </div>
           <button onClick={onClose} className="p-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)]">
             <X className="w-5 h-5" />
@@ -346,16 +341,14 @@ Generated via DigiHust Financial Architecture.`;
 
             {/* Action Buttons */}
             <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between">
-              <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
-                <Info className="w-3.5 h-3.5 text-[var(--brand-teal)]" />
-                <span>Validation: Splits sum to 100% of Net</span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Validation: Splits sum to 100% of Net
               </span>
               <button 
                 onClick={copySummaryText}
-                className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal)]-hover text-xs font-bold text-white transition-all"
+                className="px-4 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal)]-hover text-xs font-bold text-white transition-all cursor-pointer"
               >
-                {copied ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? 'Copied to Clipboard!' : 'Copy Summary'}</span>
+                {copied ? 'Copied to Clipboard!' : 'Copy Summary'}
               </button>
             </div>
 

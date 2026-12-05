@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  FileUp, Sliders, Eye, Download, Check, X, QrCode, 
-  Layers, AlertCircle, FileText, Image as ImageIcon 
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { CertificateTemplate, PdfTemplateConfig } from '../../types';
 import { stampCustomPdfTemplate, downloadPdfFile } from '../../lib/pdfTemplateEngine';
 
@@ -148,12 +145,9 @@ export const PdfTemplateEditorModal: React.FC<PdfTemplateEditorModalProps> = ({
         
         {/* Modal Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center space-x-2.5">
-            <FileUp className="w-5 h-5 text-[var(--brand-teal)]" />
-            <h3 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
-              Upload Graphic PDF Certificate Template
-            </h3>
-          </div>
+          <h3 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
+            Upload Graphic PDF Certificate Template
+          </h3>
           <button onClick={onClose} className="p-1 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-heading)]">
             <X className="w-5 h-5" />
           </button>
@@ -171,7 +165,6 @@ export const PdfTemplateEditorModal: React.FC<PdfTemplateEditorModalProps> = ({
               onChange={handleFileUpload}
             />
             <label htmlFor="pdfTemplateInput" className="cursor-pointer block space-y-2">
-              <FileUp className="w-8 h-8 text-[var(--brand-teal)] mx-auto" />
               <p className="font-bold text-sm text-[var(--text-heading)]">
                 {fileName ? `Selected: ${fileName}` : 'Click to Upload Your Designed PDF Template'}
               </p>
@@ -219,9 +212,8 @@ export const PdfTemplateEditorModal: React.FC<PdfTemplateEditorModalProps> = ({
           {/* Visual Placement Sliders */}
           <div className="p-5 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] space-y-4">
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-xs uppercase tracking-wider text-[var(--text-heading)] flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-[var(--brand-teal)]" />
-                <span>Placeholder Position Coordinates (% from bottom-left)</span>
+              <h4 className="font-bold text-xs uppercase tracking-wider text-[var(--text-heading)]">
+                Placeholder Position Coordinates (% from bottom-left)
               </h4>
               <span className="text-[10px] text-[var(--text-muted)]">PDF Coordinate Space</span>
             </div>
@@ -259,10 +251,7 @@ export const PdfTemplateEditorModal: React.FC<PdfTemplateEditorModalProps> = ({
             {/* Unique QR Code Coordinates */}
             <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
               <div className="flex justify-between text-xs font-bold text-[var(--text-heading)]">
-                <span className="flex items-center gap-1.5">
-                  <QrCode className="w-3.5 h-3.5 text-[var(--brand-teal)]" />
-                  <span>Unique QR Code Position & Size</span>
-                </span>
+                <span>Unique QR Code Position & Size</span>
                 <span className="text-[var(--brand-teal)]">X: {qrX}% · Y: {qrY}% · Size: {qrSize}pt</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -312,10 +301,9 @@ export const PdfTemplateEditorModal: React.FC<PdfTemplateEditorModalProps> = ({
               type="button"
               disabled={!uploadedPdfBase64 || isGeneratingTest}
               onClick={handleTestDownload}
-              className="flex items-center space-x-1.5 px-4 py-2 rounded-xl border border-[var(--brand-teal)] text-[var(--brand-teal)] hover:bg-[var(--brand-teal-subtle)] text-xs font-bold transition-all disabled:opacity-40 cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-[var(--brand-teal)] text-[var(--brand-teal)] hover:bg-[var(--brand-teal-subtle)] text-xs font-bold transition-all disabled:opacity-40 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{isGeneratingTest ? 'Generating Test...' : 'Test Download Sample PDF'}</span>
+              {isGeneratingTest ? 'Generating Test...' : 'Test Download Sample PDF'}
             </button>
 
             <div className="flex items-center space-x-2">
