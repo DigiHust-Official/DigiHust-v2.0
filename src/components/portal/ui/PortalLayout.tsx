@@ -36,8 +36,11 @@ import { UserRoleTier } from '../../../types';
 import {
   PRESET_AVATARS,
   SHORT_INFO_MAX,
+  PORTFOLIO_URL_MAX,
+  PORTFOLIO_URL_ERROR,
   isValidPortfolioUrl,
 } from '../PortalNavbar';
+import { CloudSyncBanner } from '../CloudSyncBanner';
 import { PreviewBar } from './PreviewBar';
 import logoImg from '../../../assets/logo.png';
 import './tokens.css';
@@ -106,6 +109,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
   const [profileShortInfo, setProfileShortInfo] = useState(currentUser?.shortInfo || '');
   const [profilePortfolioUrl, setProfilePortfolioUrl] = useState(currentUser?.portfolioUrl || '');
   const [portfolioUrlError, setPortfolioUrlError] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
   const portfolioInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -728,6 +732,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
         <div className="px-4 lg:px-6 pt-3">
           <div className="max-w-7xl mx-auto">
             <PreviewBar />
+            <CloudSyncBanner className="mt-2" />
           </div>
         </div>
 
@@ -888,14 +893,16 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
               <form
                 id="edit-profile-form"
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
+                  if (profileSaving) return;
                   if (!isValidPortfolioUrl(profilePortfolioUrl)) {
-                    setPortfolioUrlError('Must be a valid https:// link');
+                    setPortfolioUrlError(PORTFOLIO_URL_ERROR);
                     portfolioInputRef.current?.focus();
                     return;
                   }
-                  updateUserProfile(currentUser.id, {
+                  setProfileSaving(true);
+                  const result = await updateUserProfile(currentUser.id, {
                     name: profileName,
                     title: profileTitle,
                     avatarUrl: profileAvatarUrl || currentUser.avatarUrl,
@@ -904,6 +911,21 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                     shortInfo: profileShortInfo.trim(),
                     portfolioUrl: profilePortfolioUrl.trim(),
                   });
+                  setProfileSaving(false);
+                  if (!result.success) {
+                    // Keep the modal open so the member can fix the input and retry
+                    const err = result.error || '';
+                    if (err.includes('users_portfolio_url_https_chk')) {
+                      setPortfolioUrlError(PORTFOLIO_URL_ERROR);
+                      portfolioInputRef.current?.focus();
+                      showToast(PORTFOLIO_URL_ERROR, 'error', 'Save Failed');
+                    } else if (err.includes('users_short_info_len_chk')) {
+                      showToast(`Short info must be 1–${SHORT_INFO_MAX} characters.`, 'error', 'Save Failed');
+                    } else {
+                      showToast(err || 'Your profile could not be saved. Please try again.', 'error', 'Save Failed');
+                    }
+                    return;
+                  }
                   setEditProfileOpen(false);
                   showToast('Your profile and avatar picture have been updated!', 'success', 'Profile Saved');
                 }}
@@ -1163,6 +1185,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                     type="text"
                     inputMode="url"
                     autoComplete="url"
+                    maxLength={PORTFOLIO_URL_MAX}
                     value={profilePortfolioUrl}
                     onChange={(e) => {
                       setProfilePortfolioUrl(e.target.value);
@@ -1174,7 +1197,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                       setPortfolioUrlError(
                         isValidPortfolioUrl(profilePortfolioUrl)
                           ? null
-                          : 'Must be a valid https:// link'
+                          : PORTFOLIO_URL_ERROR
                       )
                     }
                     placeholder="https://your-portfolio.com (optional)"
@@ -1243,14 +1266,16 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 <button
                   type="submit"
                   form="edit-profile-form"
-                  className="px-4 py-2 text-xs font-medium cursor-pointer"
+                  disabled={profileSaving}
+                  aria-busy={profileSaving}
+                  className="px-4 py-2 text-xs font-medium cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                   style={{
                     borderRadius: 'var(--portal-radius-sm)',
                     backgroundColor: 'var(--portal-accent)',
                     color: 'var(--portal-accent-contrast)',
                   }}
                 >
-                  Save Profile
+                  {profileSaving ? 'Saving…' : 'Save Profile'}
                 </button>
               </div>
             </div>

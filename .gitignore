@@ -1,3 +1,15 @@
+# audit (private, public repo)
+audit/
+
+# env files
+.env
+.env.*
+!.env.example
+
+# supabase local
+supabase/.temp
+supabase/snapshots/
+
 # Logs
 logs
 *.log
@@ -152,3 +164,8 @@ vite.config.ts.timestamp-*
 CLAUDE.md
 docs/ui-changes/
 .claude/
+/audit/
+
+# Supabase local/CLI state and production schema snapshots (never commit)
+supabase/.temp/
+supabase/snapshots/

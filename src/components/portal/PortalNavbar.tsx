@@ -17,15 +17,22 @@ export const PRESET_AVATARS = [
 
 export const SHORT_INFO_MAX = 90;
 
-/** Empty is allowed (field is optional); otherwise must parse as an https:// URL. */
+export const PORTFOLIO_URL_MAX = 500;
+export const PORTFOLIO_URL_ERROR = 'Must be a valid https:// link, e.g. https://your-site.com';
+
+/**
+ * Same rule as the DB constraint users_portfolio_url_https_chk
+ * (supabase/migrations/20261126000000_user_profile_fields.sql) — keep in sync.
+ * https + real domain (at least one dot), optional port and path, no spaces or < > " '.
+ */
+const PORTFOLIO_URL_RE =
+  /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?(\/[^\s<>"']*)?$/i;
+
+/** Empty is allowed (field is optional); otherwise must match the DB https rule. */
 export const isValidPortfolioUrl = (value: string): boolean => {
   const v = value.trim();
   if (!v) return true;
-  try {
-    return new URL(v).protocol === 'https:';
-  } catch {
-    return false;
-  }
+  return v.length <= PORTFOLIO_URL_MAX && PORTFOLIO_URL_RE.test(v);
 };
 
 /**

@@ -10,8 +10,44 @@
  * 4. Audit & Console Logging (always logs full formatted alert to server stdout)
  */
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const sanitize = (v, max = 500) => (typeof v === 'string' ? v.replace(/[\x00-\x1F\x7F]/g, '').slice(0, max) : '');
+
+/**
+ * SEC-006: validates a request body and returns only the known lead fields,
+ * or null if invalid. Caller-supplied webhook URLs, API keys and recipients
+ * are dropped: those come from server env only.
+ */
+export function buildSafeLead(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+
+  const isTest = Boolean(raw.isTest);
+  const name = sanitize(raw.name).trim();
+  const email = sanitize(raw.email, 254).trim();
+  if (!isTest && (!name || !EMAIL_RE.test(email))) return null;
+
+  const phone = sanitize(raw.clientPhone || raw.phone || '');
+  return {
+    isTest,
+    name: name || 'DigiHust Admin Tester',
+    email: email || 'digihust@gmail.com',
+    clientPhone: phone,
+    phone,
+    company: sanitize(raw.company),
+    description: sanitize(raw.description),
+    services: Array.isArray(raw.services)
+      ? raw.services.map((s) => sanitize(String(s))).slice(0, 20)
+      : [],
+    budget: sanitize(raw.budget),
+    currency: sanitize(raw.currency),
+    timeline: sanitize(raw.timeline),
+    attachmentName: sanitize(raw.attachmentName),
+    attachmentUrl: sanitize(raw.attachmentUrl),
+  };
+}
+
 export async function sendWhatsAppNotification(leadData) {
-  const targetNumbers = (leadData.recipients || process.env.WHATSAPP_NUMBERS || process.env.VITE_MANAGEMENT_PHONE || '923226806396,923206806396')
+  const targetNumbers = (process.env.WHATSAPP_NUMBERS || process.env.VITE_MANAGEMENT_PHONE || '923226806396,923206806396')
     .split(',')
     .map((n) => n.replace(/[^0-9]/g, ''))
     .filter(Boolean);
@@ -59,10 +95,9 @@ export async function sendWhatsAppNotification(leadData) {
   const results = [];
 
   // 1. Webhook / Automation dispatch (e.g. n8n, Zapier, Make, Green-API, UltraMsg)
+  // SEC-006 / SEC-012: server env only, no VITE_ names
   const webhookUrl =
-    leadData.webhookUrl ||
     process.env.WHATSAPP_WEBHOOK_URL ||
-    process.env.VITE_WHATSAPP_WEBHOOK_URL ||
     process.env.LEAD_NOTIFICATION_WEBHOOK;
   if (webhookUrl) {
     try {
@@ -86,7 +121,6 @@ export async function sendWhatsAppNotification(leadData) {
 
   // 2. CallMeBot Free API dispatch
   const generalKey =
-    leadData.callmebotApiKey ||
     process.env.CALLMEBOT_API_KEY ||
     process.env.WHATSAPP_API_KEY;
 

@@ -359,7 +359,7 @@ export const Contact: React.FC = () => {
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null);
 
-  const { submitLead, siteContent } = useApp();
+  const { submitLead, siteContent, showToast } = useApp();
 
   const resolvedContactIllustration = (() => {
     const custom = siteContent?.customImages?.contactFormImage;
@@ -796,7 +796,13 @@ export const Contact: React.FC = () => {
       };
 
       // 1. Submit lead to AppContext & Supabase (management portal)
-      await submitLead(newLeadData);
+      const saveResult = await submitLead(newLeadData);
+      if (!saveResult.success) {
+        // LOGIC-002: not saved — keep the form and the user's input
+        showToast(saveResult.error || 'We could not send your request. Please try again.', 'error', 'Not Sent');
+        setIsSubmitting(false);
+        return;
+      }
 
       // 2. Dispatch detailed lead alert to management email (digihust@gmail.com)
       try {
@@ -853,14 +859,16 @@ export const Contact: React.FC = () => {
           description: `${projectParam ? `[Referenced Case Study: ${projectParam}]\n\n` : ''}${form.description}\nStage: ${form.stage}`,
           attachmentName: uploadedAttachmentName || form.file?.name,
           attachmentUrl: uploadedAttachmentUrl,
-          callmebotApiKey: siteContent?.callmebotApiKey,
-          webhookUrl: siteContent?.whatsappWebhookUrl,
         });
       } catch (waErr) {
         console.warn('Background WhatsApp automated dispatch warning:', waErr);
       }
     } catch (err) {
       console.warn('Lead submission warning:', err);
+      // LOGIC-002: an unexpected failure is not a success
+      showToast('We could not send your request. Please try again.', 'error', 'Not Sent');
+      setIsSubmitting(false);
+      return;
     }
 
     setIsSubmitting(false);

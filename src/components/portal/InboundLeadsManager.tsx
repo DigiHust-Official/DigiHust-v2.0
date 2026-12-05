@@ -10,6 +10,7 @@ import { useApp } from '../../context/AppContext';
 import { Lead, GroupId, PipelineStage } from '../../types';
 import { notificationService } from '../../lib/notificationService';
 import { dbService } from '../../lib/dbService';
+import { safeUrl } from '../../lib/safeUrl';
 
 export const InboundLeadsManager: React.FC = () => {
   const { 
@@ -20,9 +21,7 @@ export const InboundLeadsManager: React.FC = () => {
     updateLeadStatus, 
     deleteLead, 
     reviewLeadToProject, 
-    showToast,
-    siteContent,
-    updateSiteContent
+    showToast
   } = useApp();
 
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -41,22 +40,14 @@ export const InboundLeadsManager: React.FC = () => {
 
   // WhatsApp Gateway Configuration & Live Tester state
   const [showGatewayConfig, setShowGatewayConfig] = useState<boolean>(false);
-  const [callmebotKey, setCallmebotKey] = useState<string>(() => {
-    return siteContent?.callmebotApiKey || (typeof localStorage !== 'undefined' ? (localStorage.getItem('dgh_callmebot_api_key') || '') : '');
-  });
-  const [customWebhook, setCustomWebhook] = useState<string>(() => {
-    return siteContent?.whatsappWebhookUrl || (typeof localStorage !== 'undefined' ? (localStorage.getItem('dgh_whatsapp_webhook') || '') : '');
-  });
 
-  // Keep state in sync if siteContent changes
+  // SEC-012: gateway keys are server env only; clear copies older versions left on this device
   useEffect(() => {
-    if (siteContent?.callmebotApiKey && !callmebotKey) {
-      setCallmebotKey(siteContent.callmebotApiKey);
-    }
-    if (siteContent?.whatsappWebhookUrl && !customWebhook) {
-      setCustomWebhook(siteContent.whatsappWebhookUrl);
-    }
-  }, [siteContent?.callmebotApiKey, siteContent?.whatsappWebhookUrl]);
+    try {
+      localStorage.removeItem('dgh_callmebot_api_key');
+      localStorage.removeItem('dgh_whatsapp_webhook');
+    } catch {}
+  }, []);
   const [testStatus, setTestStatus] = useState<{ loading: boolean; message?: string; success?: boolean } | null>(null);
 
   // Conversion Modal State
@@ -68,6 +59,7 @@ export const InboundLeadsManager: React.FC = () => {
   const [splitMgmt, setSplitMgmt] = useState<number>(20);
   const [splitLeader, setSplitLeader] = useState<number>(10);
   const [splitFreelancer, setSplitFreelancer] = useState<number>(70);
+  const [isConverting, setIsConverting] = useState<boolean>(false);
 
   // Delete Confirmation State
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -203,7 +195,7 @@ export const InboundLeadsManager: React.FC = () => {
     setActiveEmailDropdownLeadId(null);
   };
 
-  const handleSaveManualPhoneAndLaunch = () => {
+  const handleSaveManualPhoneAndLaunch = async () => {
     if (!phonePromptLead) return;
     const trimmed = manualPhoneInput.trim();
     const cleanDigits = trimmed.replace(/[^0-9]/g, '');
@@ -212,33 +204,24 @@ export const InboundLeadsManager: React.FC = () => {
       return;
     }
 
-    dbService.updateLead(phonePromptLead.id, { clientPhone: trimmed, phone: trimmed });
-    phonePromptLead.clientPhone = trimmed;
-    phonePromptLead.phone = trimmed;
+    const lead = phonePromptLead;
+    lead.clientPhone = trimmed;
+    lead.phone = trimmed;
 
-    const clientName = phonePromptLead.clientName || 'Client';
-    const waGreeting = `Hello ${clientName},\n\nThis is ${currentUser?.name || 'DigiHust Operations'} from DigiHust Executive Leadership. We received your project inquiry for "${phonePromptLead.title || 'Digital Solution'}" and would love to coordinate your project discovery alignment.\n\nWhen would you be available for a brief 15-minute alignment call?`;
+    const clientName = lead.clientName || 'Client';
+    const waGreeting = `Hello ${clientName},\n\nThis is ${currentUser?.name || 'DigiHust Operations'} from DigiHust Executive Leadership. We received your project inquiry for "${lead.title || 'Digital Solution'}" and would love to coordinate your project discovery alignment.\n\nWhen would you be available for a brief 15-minute alignment call?`;
     const url = `https://api.whatsapp.com/send?phone=${cleanDigits}&text=${encodeURIComponent(waGreeting)}`;
+    // Open before awaiting so the popup is still tied to the click
     window.open(url, '_blank', 'noopener,noreferrer');
-    showToast(`Phone saved and WhatsApp launched for ${clientName}`, 'success', 'Connected');
     setPhonePromptLead(null);
-  };
 
-  const handleSaveGatewaySettings = async () => {
-    const trimmedKey = callmebotKey.trim();
-    const trimmedWebhook = customWebhook.trim();
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('dgh_callmebot_api_key', trimmedKey);
-      localStorage.setItem('dgh_whatsapp_webhook', trimmedWebhook);
+    // LOGIC-002: report the real save result
+    const result = await dbService.updateLead(lead.id, { clientPhone: trimmed, phone: trimmed });
+    if (result.success) {
+      showToast(`Phone saved and WhatsApp launched for ${clientName}`, 'success', 'Connected');
+    } else {
+      showToast(`WhatsApp launched for ${clientName}, but the phone number was not saved: ${result.error || 'unknown error'}`, 'warning', 'Phone Not Saved');
     }
-    if (siteContent) {
-      await updateSiteContent({
-        ...siteContent,
-        callmebotApiKey: trimmedKey,
-        whatsappWebhookUrl: trimmedWebhook,
-      });
-    }
-    showToast('WhatsApp gateway credentials saved to database & active for all public forms.', 'success', 'Settings Saved');
   };
 
   const handleTestWhatsAppDispatch = async () => {
@@ -250,8 +233,6 @@ export const InboundLeadsManager: React.FC = () => {
         services: ['Test WhatsApp Alert Gateway'],
         description: 'Automated gateway connectivity test from DigiHust Management Portal',
         isTest: true,
-        callmebotApiKey: callmebotKey.trim() || undefined,
-        webhookUrl: customWebhook.trim() || undefined,
       });
 
       if (res.success) {
@@ -265,7 +246,7 @@ export const InboundLeadsManager: React.FC = () => {
         setTestStatus({
           loading: false,
           success: false,
-          message: res.details || 'Delivery unconfirmed. Please verify CallMeBot API key or Webhook URL below.',
+          message: res.details || 'Delivery unconfirmed. Check the WhatsApp provider settings in the hosting environment.',
         });
         showToast('WhatsApp alert delivery unconfirmed', 'warning', 'Gateway Notice');
       }
@@ -292,9 +273,11 @@ export const InboundLeadsManager: React.FC = () => {
     setSplitFreelancer(70);
   };
 
-  const handleConfirmConvert = () => {
-    if (!convertingLead) return;
-    reviewLeadToProject(
+  const handleConfirmConvert = async () => {
+    if (!convertingLead || isConverting) return;
+    setIsConverting(true);
+    // LOGIC-002: keep the modal open if the project was not saved (the context shows the error)
+    const result = await reviewLeadToProject(
       convertingLead.id,
       targetSquad,
       assignedLeaderId,
@@ -306,7 +289,8 @@ export const InboundLeadsManager: React.FC = () => {
       splitLeader,
       splitFreelancer
     );
-    setConvertingLead(null);
+    setIsConverting(false);
+    if (result.success) setConvertingLead(null);
   };
 
   const renderStatusBadge = (rawStatus: string, leadId: string) => {
@@ -373,17 +357,6 @@ export const InboundLeadsManager: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {callmebotKey.trim() || customWebhook.trim() ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>WhatsApp Gateway Active</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span>WhatsApp: Gateway Key Needed</span>
-              </span>
-            )}
             <button
               onClick={() => setShowGatewayConfig(!showGatewayConfig)}
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--text-heading)] bg-[var(--bg-page)] hover:bg-[var(--bg-subtle)] transition-all cursor-pointer shadow-sm"
@@ -475,23 +448,11 @@ export const InboundLeadsManager: React.FC = () => {
                     </div>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    Receive free WhatsApp alerts directly to your phone. To activate: Send <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">I allow callmebot to send me messages</code> to <strong>+34 623 78 64 49</strong> or <strong>+34 911 06 14 62</strong> on WhatsApp, then paste the returned 6-digit API key below and click Save.
+                    Receive free WhatsApp alerts directly to your phone. To activate: Send <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">I allow callmebot to send me messages</code> to <strong>+34 623 78 64 49</strong> or <strong>+34 911 06 14 62</strong> on WhatsApp, then give the returned API key to the site administrator.
                   </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={callmebotKey}
-                      onChange={(e) => setCallmebotKey(e.target.value)}
-                      placeholder="Enter CallMeBot API Key (e.g. 123456)"
-                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-heading)] font-mono focus:outline-none focus:border-[var(--brand-teal)]"
-                    />
-                    <button
-                      onClick={handleSaveGatewaySettings}
-                      className="px-3.5 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    The key is set on the server as <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">CALLMEBOT_API_KEY</code>. It is never entered or stored in the portal.
+                  </p>
                 </div>
 
                 {/* Method 2: Custom Webhook Gateway */}
@@ -503,21 +464,9 @@ export const InboundLeadsManager: React.FC = () => {
                   <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                     Forward new client inquiry payloads directly to your custom webhook URL, Telegram bot, or Green-API / UltraMsg instance.
                   </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={customWebhook}
-                      onChange={(e) => setCustomWebhook(e.target.value)}
-                      placeholder="https://your-webhook-url.example.com/lead-alerts"
-                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-heading)] font-mono focus:outline-none focus:border-[var(--brand-teal)]"
-                    />
-                    <button
-                      onClick={handleSaveGatewaySettings}
-                      className="px-3.5 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    The webhook URL is set on the server as <code className="bg-black/10 dark:bg-white/10 px-1 py-0.5 rounded text-[10px]">WHATSAPP_WEBHOOK_URL</code>. It is never entered or stored in the portal.
+                  </p>
                 </div>
               </div>
             </motion.div>
@@ -773,16 +722,23 @@ export const InboundLeadsManager: React.FC = () => {
                   <div className="p-3 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)]">
                     <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider block mb-0.5">Attachment</span>
                     {attachmentUrl ? (
-                      <a
-                        href={attachmentUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-extrabold text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 truncate"
-                      >
-                        <Paperclip className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{attachmentName}</span>
-                        <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                      </a>
+                      safeUrl(attachmentUrl) ? (
+                        <a
+                          href={safeUrl(attachmentUrl)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-extrabold text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 truncate"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{attachmentName}</span>
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="font-extrabold text-xs text-[var(--text-muted)] flex items-center gap-1 truncate">
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{attachmentName}</span>
+                        </span>
+                      )
                     ) : (
                       <span className="text-xs text-[var(--text-muted)] font-medium">None Attached</span>
                     )}
@@ -1041,10 +997,11 @@ export const InboundLeadsManager: React.FC = () => {
                 </button>
                 <button
                   onClick={handleConfirmConvert}
-                  className="px-5 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold transition-all shadow-md flex items-center space-x-2 cursor-pointer"
+                  disabled={isConverting}
+                  className="px-5 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold transition-all shadow-md flex items-center space-x-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Launch Sprint in Workspace</span>
+                  <span>{isConverting ? 'Launching…' : 'Launch Sprint in Workspace'}</span>
                 </button>
               </div>
             </motion.div>
