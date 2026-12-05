@@ -7,7 +7,6 @@ export { StatusText } from './StatusText';
 export type { StatusTone } from './StatusText';
 export { EmptyState } from './EmptyState';
 export { Tag } from './Tag';
-export { PreviewBar } from './PreviewBar';
 export {
   HIERARCHY_TIER_LABELS,
   getHierarchyBucket,

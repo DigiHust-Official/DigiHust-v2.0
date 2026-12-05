@@ -1,6 +1,5 @@
 import emailjs from '@emailjs/browser';
 import { Lead } from '../types';
-import { isPreviewReadOnlySession } from './previewAccounts';
 
 export interface NotificationResult {
   clientNotified: boolean;
@@ -60,7 +59,6 @@ export const notificationService = {
    * Dispatches automated lead email notifications directly to digihust@gmail.com
    */
   async dispatchLeadEmail(leadData: LeadNotificationPayload): Promise<boolean> {
-    if (isPreviewReadOnlySession()) return true;
     const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_kk1oyko';
     const templateId = import.meta.env.VITE_EMAILJS_CONTACT_TEMPLATE_ID || import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_xcxoq8x';
     const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hvCezH1wrH-95AZDc';
@@ -152,7 +150,6 @@ export const notificationService = {
    * Dispatches automated notification for a new newsletter subscriber directly to digihust@gmail.com
    */
   async dispatchNewsletterEmail(subscriberEmail: string): Promise<boolean> {
-    if (isPreviewReadOnlySession()) return true;
     const cleanEmail = subscriberEmail.trim().toLowerCase();
     const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_kk1oyko';
     const templateId = import.meta.env.VITE_EMAILJS_CONTACT_TEMPLATE_ID || import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_xcxoq8x';
@@ -236,7 +233,6 @@ export const notificationService = {
    * Dispatches automated confirmation receipt email directly to the CLIENT's inbox
    */
   async dispatchClientConfirmationEmail(leadData: LeadNotificationPayload): Promise<boolean> {
-    if (isPreviewReadOnlySession()) return true;
     const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_kk1oyko';
     const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'hvCezH1wrH-95AZDc';
     const clientConfirmTemplateId = import.meta.env.VITE_EMAILJS_CLIENT_CONFIRM_TEMPLATE_ID;
@@ -289,7 +285,6 @@ export const notificationService = {
    * (+923226806396 / +923206806396) without requiring any user click or browser pop-up.
    */
   async dispatchLeadWhatsApp(leadData: LeadNotificationPayload): Promise<{ success: boolean; details?: string; results?: any[] }> {
-    if (isPreviewReadOnlySession()) return { success: true, details: 'preview_noop' };
     // 1. Primary: Serverless & Dev Endpoint /api/send-whatsapp
     try {
       const res = await fetch('/api/send-whatsapp', {

@@ -6,10 +6,6 @@ import {
   Search, Filter, ArrowRight, UserCheck, ShieldAlert, AlertTriangle, X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { isDbPreviewReadOnly } from '../../lib/dbService';
-import { isPreviewReadOnlySession } from '../../lib/previewAccounts';
-
-const previewBlocked = () => isDbPreviewReadOnly() || isPreviewReadOnlySession();
 
 interface MigrationStats {
   total: number;
@@ -191,10 +187,6 @@ export const MigrationAdminView: React.FC = () => {
   // ── 4. Save Config ────────────────────────────────────────────────────────
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (previewBlocked()) {
-      showToast('Read-only UI Preview Mode: backend migration changes are disabled.', 'info');
-      return;
-    }
     setIsSavingConfig(true);
     try {
       const res = await fetch('/api/migration-admin', {
@@ -223,10 +215,6 @@ export const MigrationAdminView: React.FC = () => {
 
   // ── 5. Send Test Email ────────────────────────────────────────────────────
   const handleSendTestEmail = async () => {
-    if (previewBlocked()) {
-      showToast('Read-only UI Preview Mode: test emails are disabled.', 'info');
-      return;
-    }
     if (!testEmail || !testEmail.includes('@')) {
       showToast('Please provide a valid destination email address for testing.', 'error');
       return;
@@ -257,10 +245,6 @@ export const MigrationAdminView: React.FC = () => {
 
   // ── 6. Run Dry Run ────────────────────────────────────────────────────────
   const handleRunDryRun = async () => {
-    if (previewBlocked()) {
-      showToast('Read-only UI Preview Mode: backend dry-run is disabled.', 'info');
-      return;
-    }
     setIsRunningDryRun(true);
     try {
       const res = await fetch('/api/migration-admin', {
@@ -285,10 +269,6 @@ export const MigrationAdminView: React.FC = () => {
 
   // ── 7. Approve & Start Campaign ───────────────────────────────────────────
   const handleApproveCampaign = async () => {
-    if (previewBlocked()) {
-      showToast('Read-only UI Preview Mode: campaign approval is disabled.', 'info');
-      return;
-    }
     setIsApproving(true);
     try {
       const res = await fetch('/api/migration-admin', {
@@ -316,10 +296,6 @@ export const MigrationAdminView: React.FC = () => {
 
   // ── 8. Toggle Kill Switch (Pause / Resume) ────────────────────────────────
   const handleTogglePause = async () => {
-    if (previewBlocked()) {
-      showToast('Read-only UI Preview Mode: kill switch changes are disabled.', 'info');
-      return;
-    }
     const nextPaused = !stats?.config?.paused;
     setIsTogglingPause(true);
     try {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { User } from '../../types';
 import { X } from 'lucide-react';
-import { StatusText, getUserStatusDisplay } from '../portal/ui';
+import { StatusText, Tag, getUserStatusDisplay } from '../portal/ui';
 
 interface Props {
   user: User;
@@ -53,6 +53,7 @@ export const FreelancerProfileModal: React.FC<Props> = ({ user, onClose }) => {
               {user.title}
             </p>
           </div>
+        </div>
 
         {/* Bio */}
         {user.bio && (

@@ -17,7 +17,6 @@ import {
   SHORT_INFO_MAX,
   isValidPortfolioUrl,
 } from '../PortalNavbar';
-import { PreviewBar } from './PreviewBar';
 import logoImg from '../../../assets/logo.png';
 import './tokens.css';
 
@@ -253,19 +252,19 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
     const userMatches =
       currentTier !== 'member'
         ? (users || [])
-            .filter(
-              (u) =>
-                u.name?.toLowerCase().includes(q) ||
-                u.memberId?.toLowerCase().includes(q) ||
-                u.email?.toLowerCase().includes(q)
-            )
-            .slice(0, 4)
-            .map((u) => ({
-              id: `usr-${u.id}`,
-              title: u.name,
-              subtitle: u.memberId || u.title,
-              href: '/portal/roster',
-            }))
+          .filter(
+            (u) =>
+              u.name?.toLowerCase().includes(q) ||
+              u.memberId?.toLowerCase().includes(q) ||
+              u.email?.toLowerCase().includes(q)
+          )
+          .slice(0, 4)
+          .map((u) => ({
+            id: `usr-${u.id}`,
+            title: u.name,
+            subtitle: u.memberId || u.title,
+            href: '/portal/roster',
+          }))
         : [];
 
     const assignmentMatches = (assignments || [])
@@ -668,13 +667,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
               </div>
             </div>
           </header>
-        </div>
-
-        {/* Isolated Preview Bar (deletable in one step later) */}
-        <div className="px-4 lg:px-6 pt-3">
-          <div className="max-w-7xl mx-auto">
-            <PreviewBar />
-          </div>
         </div>
 
         {/* Page Content */}

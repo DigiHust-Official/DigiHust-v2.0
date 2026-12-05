@@ -43,11 +43,11 @@ export const ApplicantWorkflowQueue: React.FC = () => {
   const getStatusBadge = (status: Applicant['status']) => {
     switch (status) {
       case 'pending':
-        return <StatusText label="Pending Review" tone="warning" />;
+        return <StatusText label="Pending Review" tone="locked" />;
       case 'more_info_requested':
-        return <StatusText label="Follow-up Flagged" tone="info" />;
+        return <StatusText label="Follow-up Flagged" tone="accent" />;
       case 'approved':
-        return <StatusText label="Approved to Roster" tone="success" />;
+        return <StatusText label="Approved to Roster" tone="active" />;
       case 'rejected':
         return <StatusText label="Archived / Rejected" tone="danger" />;
     }
@@ -69,11 +69,10 @@ export const ApplicantWorkflowQueue: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setFilterTab(tab.id as any)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                filterTab === tab.id
-                  ? 'bg-[var(--brand-teal)] text-white shadow-md'
-                  : 'bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-heading)] border border-[var(--border-subtle)]'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${filterTab === tab.id
+                ? 'bg-[var(--brand-teal)] text-white shadow-md'
+                : 'bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-heading)] border border-[var(--border-subtle)]'
+                }`}
             >
               <span>{tab.label}</span>
               <span className="px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
