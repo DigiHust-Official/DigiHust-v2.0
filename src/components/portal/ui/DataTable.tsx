@@ -93,22 +93,22 @@ export function DataTable<T>({
   return (
     <div
       ref={tableRef}
-      className="border overflow-auto"
+      className="border overflow-y-auto overflow-x-hidden"
       style={{
-        backgroundColor: 'var(--portal-surface)',
-        borderColor: 'var(--portal-border)',
-        borderRadius: 'var(--portal-radius-md)',
-        boxShadow: 'var(--portal-shadow-sm)',
+        backgroundColor: 'var(--p-surface)',
+        borderColor: 'var(--p-border)',
+        borderRadius: 'var(--p-radius-md)',
+        boxShadow: 'var(--p-shadow-sm)',
         maxHeight,
       }}
     >
-      <table className="w-full border-collapse text-left text-sm">
+      <table className="w-full border-collapse text-left text-sm" style={{ tableLayout: 'fixed', width: '100%' }}>
         <thead>
           <tr
             className="border-b"
             style={{
-              backgroundColor: 'var(--portal-surface-subtle)',
-              borderColor: 'var(--portal-border)',
+              backgroundColor: 'var(--p-table-header-bg)',
+              borderColor: 'var(--p-border-strong)',
             }}
           >
             {columns.map((col) => {
@@ -118,10 +118,11 @@ export function DataTable<T>({
                   key={col.key}
                   style={{
                     width: col.width,
-                    color: 'var(--portal-text-secondary)',
-                    backgroundColor: 'var(--portal-surface-subtle)',
+                    color: 'var(--p-text)',
+                    backgroundColor: 'var(--p-table-header-bg)',
+                    borderColor: 'var(--p-border-strong)',
                   }}
-                  className={`sticky top-0 z-10 px-4 py-2.5 text-xs font-semibold border-b select-none whitespace-nowrap ${
+                  className={`sticky top-0 z-10 px-3 py-2.5 text-xs font-semibold border-b select-none whitespace-nowrap ${
                     col.align === 'right' ? 'text-right' : 'text-left'
                   }`}
                 >
@@ -150,11 +151,11 @@ export function DataTable<T>({
             })}
             {actions && actions.length > 0 && (
               <th
-                className="sticky top-0 z-10 w-12 px-3 py-2.5 text-right text-xs font-semibold border-b"
+                className="sticky top-0 z-10 w-10 px-2 py-2.5 text-right text-xs font-semibold border-b"
                 style={{
-                  color: 'var(--portal-text-secondary)',
-                  backgroundColor: 'var(--portal-surface-subtle)',
-                  borderColor: 'var(--portal-border)',
+                  color: 'var(--p-text)',
+                  backgroundColor: 'var(--p-table-header-bg)',
+                  borderColor: 'var(--p-border-strong)',
                 }}
               >
                 <span className="sr-only">Actions</span>
@@ -173,9 +174,9 @@ export function DataTable<T>({
                 key={id}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={`border-b last:border-b-0 transition-colors ${
-                  onRowClick ? 'cursor-pointer hover:bg-[var(--portal-surface-subtle)]' : 'hover:bg-[var(--portal-surface-subtle)]'
+                  onRowClick ? 'cursor-pointer hover:bg-[var(--p-row-hover)]' : 'hover:bg-[var(--p-row-hover)]'
                 }`}
-                style={{ borderColor: 'var(--portal-border)' }}
+                style={{ borderColor: 'var(--p-border)' }}
               >
                 {columns.map((col) => (
                   <td

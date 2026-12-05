@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, ShieldAlert, Check, AlertCircle, User, Users, Lock, History, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { User as UserType, UserRoleTier, GroupId } from '../../types';
 
@@ -19,7 +19,6 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({ user, 
     return (
       <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
         <div className="bg-[var(--bg-surface)] border border-rose-500/30 rounded-3xl p-6 max-w-md w-full text-center">
-          <ShieldAlert className="w-12 h-12 text-rose-400 mx-auto mb-3" />
           <h3 className="font-bold text-lg text-[var(--text-heading)] mb-1">Access Prohibited</h3>
           <p className="text-xs text-[var(--text-body)] mb-4">
             Only Executive CEO authority can distribute, promote, or alter user roles and permissions.
@@ -73,21 +72,13 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({ user, 
         
         {/* Header */}
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400">
-              <Shield className="w-5 h-5" />
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs font-bold text-[var(--brand-teal)]">{user.memberId}</span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-[var(--brand-teal)]">{user.memberId}</span>
-                <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded-full bg-[var(--bg-page)] text-[var(--text-muted)] border border-[var(--border-subtle)]">
-                  Executive Governance
-                </span>
-              </div>
-              <h2 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
-                Role & Permission Distribution: {user.name}
-              </h2>
-            </div>
+            <h2 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
+              Role & Permission Distribution: {user.name}
+            </h2>
           </div>
           <button onClick={onClose} className="p-1 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-heading)]">
             <X className="w-5 h-5" />
@@ -95,13 +86,12 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({ user, 
         </div>
 
         {feedback && (
-          <div className={`mb-4 p-3 rounded-2xl text-xs font-semibold flex items-center gap-2 ${
+          <div className={`mb-4 p-3 rounded-2xl text-xs font-semibold ${
             feedback.success
               ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
               : 'bg-rose-500/10 border border-rose-500/30 text-rose-400'
           }`}>
-            {feedback.success ? <Check className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-            <span>{feedback.message}</span>
+            {feedback.message}
           </div>
         )}
 
@@ -159,7 +149,6 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({ user, 
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <span className="font-bold text-xs text-[var(--text-heading)]">{t.title}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-[var(--brand-teal)]" />}
                       </div>
                       <p className="text-[10px] text-[var(--text-muted)] leading-tight">{t.desc}</p>
                     </div>
@@ -204,9 +193,8 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({ user, 
           {/* User Permission History Audit Log */}
           {userAuditLogs.length > 0 && (
             <div className="pt-3 border-t border-[var(--border-subtle)]">
-              <div className="flex items-center space-x-1.5 text-[11px] font-bold text-[var(--text-muted)] mb-2">
-                <History className="w-3.5 h-3.5" />
-                <span>Historical Permission Audit Log</span>
+              <div className="text-[11px] font-bold text-[var(--text-muted)] mb-2">
+                Historical Permission Audit Log
               </div>
               <div className="max-h-28 overflow-y-auto space-y-1 bg-[var(--bg-page)] p-2.5 rounded-2xl border border-[var(--border-subtle)] font-mono text-[10px] text-[var(--text-muted)]">
                 {userAuditLogs.map((log) => (

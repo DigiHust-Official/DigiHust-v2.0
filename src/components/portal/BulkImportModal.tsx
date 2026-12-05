@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Upload, FileSpreadsheet, Check, AlertCircle, ArrowRight, Download, RefreshCw, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { User, UserRoleTier, GroupId } from '../../types';
 
@@ -144,12 +144,9 @@ Zainab Bibi,zainab.b@digihust.com,freelancer,growth,Technical SEO & Funnel Close
         {/* Header */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center space-x-2">
-              <FileSpreadsheet className="w-5 h-5 text-[var(--brand-teal)]" />
-              <h3 className="font-display font-extrabold text-xl text-[var(--text-heading)]">
-                Bulk Import Members from Excel / CSV
-              </h3>
-            </div>
+            <h3 className="font-display font-extrabold text-xl text-[var(--text-heading)]">
+              Bulk Import Members from Excel / CSV
+            </h3>
             <button onClick={onClose} className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-heading)]">
               <X className="w-5 h-5" />
             </button>
@@ -163,7 +160,6 @@ Zainab Bibi,zainab.b@digihust.com,freelancer,growth,Technical SEO & Funnel Close
         {step === 'upload' && (
           <div className="space-y-4 my-auto py-4">
             <div className="border-2 border-dashed border-[var(--border-subtle)] hover:border-[var(--brand-teal)] rounded-3xl p-8 text-center transition-all bg-[var(--bg-page)]">
-              <Upload className="w-10 h-10 text-[var(--brand-teal)] mx-auto mb-3 opacity-80" />
               <p className="text-xs font-bold text-[var(--text-heading)] mb-1">
                 Upload CSV or Excel file (.csv, .xlsx)
               </p>
@@ -188,10 +184,9 @@ Zainab Bibi,zainab.b@digihust.com,freelancer,growth,Technical SEO & Funnel Close
             <div className="flex items-center justify-between pt-2">
               <button
                 onClick={handleDownloadTemplate}
-                className="text-xs text-[var(--brand-teal)] hover:underline font-bold flex items-center gap-1.5 cursor-pointer"
+                className="text-xs text-[var(--brand-teal)] hover:underline font-bold cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download Sample CSV Template</span>
+                Download Sample CSV Template
               </button>
               <button
                 onClick={() => {
@@ -211,12 +206,12 @@ Zainab Bibi,zainab.b@digihust.com,freelancer,growth,Technical SEO & Funnel Close
           <div className="space-y-4 my-auto py-2 flex-1 overflow-hidden flex flex-col">
             <div className="flex items-center justify-between p-3 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-xs">
               <div className="flex items-center space-x-4">
-                <span className="font-bold text-emerald-400 flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" /> {validCount} Rows Ready
+                <span className="font-bold text-emerald-400">
+                  {validCount} Rows Ready
                 </span>
                 {invalidCount > 0 && (
-                  <span className="font-bold text-rose-400 flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5" /> {invalidCount} Rows with Errors
+                  <span className="font-bold text-rose-400">
+                    {invalidCount} Rows with Errors
                   </span>
                 )}
               </div>

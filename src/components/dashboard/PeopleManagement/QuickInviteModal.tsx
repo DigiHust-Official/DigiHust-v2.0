@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, UserPlus, Shield, Mail, User as UserIcon, Phone, Briefcase, DollarSign } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { GroupId, UserRole, UserStatus } from '../../../types';
 
@@ -73,18 +73,13 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
         >
           {/* Header */}
           <div className="p-6 border-b border-[var(--border-subtle)] bg-[var(--bg-page)] flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#022B3A] via-[#1F7A8C] to-[#E1E5F2] flex items-center justify-center text-[var(--text-heading)] shadow-md">
-                <UserPlus className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
-                  Direct Talent Onboarding
-                </h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Add verified domain specialists directly to the DigiHust roster
-                </p>
-              </div>
+            <div>
+              <h3 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
+                Direct Talent Onboarding
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                Add verified domain specialists directly to the DigiHust roster
+              </p>
             </div>
             <button
               onClick={onClose}
@@ -101,34 +96,28 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
                 <label className="block text-xs font-bold text-[var(--text-body)] uppercase tracking-wider mb-1.5">
                   Full Name *
                 </label>
-                <div className="relative">
-                  <UserIcon className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Zaid Haroon"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
-                  />
-                </div>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Zaid Haroon"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[var(--text-body)] uppercase tracking-wider mb-1.5">
                   Work Email *
                 </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="e.g. zaid.dev@digihust.com"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
-                  />
-                </div>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="e.g. zaid.dev@digihust.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
+                />
               </div>
             </div>
 
@@ -137,33 +126,27 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
                 <label className="block text-xs font-bold text-[var(--text-body)] uppercase tracking-wider mb-1.5">
                   Phone / WhatsApp
                 </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+92 300 0000000"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+92 300 0000000"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[var(--text-body)] uppercase tracking-wider mb-1.5">
                   Professional Title *
                 </label>
-                <div className="relative">
-                  <Briefcase className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Senior AI Automation Engineer"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
-                  />
-                </div>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Senior AI Automation Engineer"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs focus:outline-none focus:border-[var(--brand-teal)]"
+                />
               </div>
             </div>
 

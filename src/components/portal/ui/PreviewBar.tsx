@@ -1,6 +1,5 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { PREVIEW_ROLE_OPTIONS } from '../../../lib/previewAccounts';
 import { canAccessPortalRoute } from '../../../lib/permissions';
@@ -25,7 +24,6 @@ export const PreviewBar: React.FC = () => {
       }}
     >
       <div className="flex items-center gap-2 font-medium">
-        <Eye className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--portal-accent)' }} />
         <span>Preview mode (read-only backend)</span>
       </div>
 

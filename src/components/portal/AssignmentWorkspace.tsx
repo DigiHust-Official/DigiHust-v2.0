@@ -1,14 +1,10 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Briefcase, CheckCircle2, Clock, Plus, FileText, Send, User, Check, 
-  AlertCircle, Shield, ExternalLink, MessageSquare, ChevronRight, Lock, 
-  Calendar, Layers, Paperclip, CheckSquare, Trash2 
-} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { emailService } from '../../lib/emailService';
 import { Assignment, PipelineStage, GroupId } from '../../types';
 import { PERMISSIONS, sanitizeAssignmentForUser } from '../../lib/permissions';
+import { PageHeader, Tag, EmptyState, IdCell } from './ui';
 
 export const AssignmentWorkspace: React.FC = () => {
   const { 
@@ -127,48 +123,43 @@ export const AssignmentWorkspace: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 lg:px-8 py-8 space-y-8">
       
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2 text-xs font-bold text-[var(--brand-teal)] uppercase tracking-wider mb-1">
-            <Briefcase className="w-3.5 h-3.5" />
-            <span>Coordinated Squad Delivery</span>
-          </div>
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-heading)]">
-            Project Assignments & Briefs
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--text-body)]">
-            {canViewClientInfo
-              ? 'Executive project scope, client contract parameters, and squad team assignments.'
-              : 'Sanitized project briefs, squad sub-tasks, deliverables, and milestone progress.'}
-          </p>
-        </div>
-
-        {PERMISSIONS.canCreateAssignment(currentTier) && (
-          <button
-            onClick={() => setCreateModalOpen(true)}
-            className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md transition-all cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create New Assignment</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Project Assignments & Briefs"
+        description={
+          canViewClientInfo
+            ? 'Executive project scope, client contract parameters, and squad team assignments.'
+            : 'Sanitized project briefs, squad sub-tasks, deliverables, and milestone progress.'
+        }
+        primaryAction={
+          PERMISSIONS.canCreateAssignment(currentTier) ? (
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(true)}
+              className="px-3.5 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                borderRadius: 'var(--portal-radius-sm)',
+                backgroundColor: 'var(--portal-accent)',
+                color: 'var(--portal-accent-contrast)',
+              }}
+            >
+              Create New Assignment
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Main Workspace Layout */}
       {visibleAssignments.length === 0 ? (
-        <div className="p-12 text-center rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-          <Briefcase className="w-12 h-12 text-[var(--text-muted)] mx-auto mb-3 opacity-40" />
-          <h3 className="font-bold text-base text-[var(--text-heading)] mb-1">No Active Assignments</h3>
-          <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto">
-            You do not currently have any active project assignments allocated to your account.
-          </p>
-        </div>
+        <EmptyState
+          title="No Active Assignments"
+          description="You do not currently have any active project assignments allocated to your account."
+        />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* Left Column: Assignment Selector Cards */}
           <div className="lg:col-span-4 space-y-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1">
+            <div className="text-xs font-medium px-1" style={{ color: 'var(--portal-text-muted)' }}>
               Active Projects ({visibleAssignments.length})
             </div>
 
@@ -180,30 +171,34 @@ export const AssignmentWorkspace: React.FC = () => {
                 <div
                   key={asgn.id}
                   onClick={() => setSelectedAssignmentId(asgn.id)}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-[var(--bg-surface)] border-[var(--brand-teal)] shadow-lg ring-1 ring-[var(--brand-teal)]/30'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--brand-teal)]/40 hover:bg-[var(--bg-subtle)]'
-                  }`}
+                  className="p-4 border transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: isSelected ? 'var(--portal-accent-soft)' : 'var(--portal-surface)',
+                    borderColor: isSelected ? 'var(--portal-accent)' : 'var(--portal-border)',
+                    borderRadius: 'var(--portal-radius-md)',
+                  }}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                      {squadObj?.name.split('&')[0] || asgn.squad.toUpperCase()}
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                      {squadObj?.name.split('&')[0] || asgn.squad}
                     </span>
-                    <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">
+                    <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                       {asgn.status.replace('_', ' ')}
                     </span>
                   </div>
 
-                  <h3 className="font-bold text-sm text-[var(--text-heading)] mb-1.5 line-clamp-1">
+                  <h3 className="font-semibold text-sm mb-1 line-clamp-1" style={{ color: 'var(--portal-text)' }}>
                     {asgn.sanitizedBrief.title}
                   </h3>
 
-                  <p className="text-xs text-[var(--text-muted)] line-clamp-2 mb-3">
+                  <p className="text-xs line-clamp-2 mb-2.5" style={{ color: 'var(--portal-text-muted)' }}>
                     {asgn.sanitizedBrief.scope}
                   </p>
 
-                  <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-subtle)]">
+                  <div
+                    className="flex items-center justify-between text-xs pt-2 border-t"
+                    style={{ borderColor: 'var(--portal-border)', color: 'var(--portal-text-muted)' }}
+                  >
                     <span>Lead: {asgn.assignedLeaderName}</span>
                     <span>Due: {asgn.sanitizedBrief.deadline}</span>
                   </div>
@@ -217,47 +212,68 @@ export const AssignmentWorkspace: React.FC = () => {
             <div className="lg:col-span-8 space-y-6">
               
               {/* Sanitized Project Brief Card */}
-              <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl p-6 sm:p-8 shadow-xl">
+              <div
+                className="border p-6"
+                style={{
+                  backgroundColor: 'var(--portal-surface)',
+                  borderColor: 'var(--portal-border)',
+                  borderRadius: 'var(--portal-radius-md)',
+                }}
+              >
                 
                 {/* Top Status & Confidentiality Banner */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-5 mb-5 border-b border-[var(--border-subtle)]">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b"
+                  style={{ borderColor: 'var(--portal-border)' }}
+                >
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--brand-teal)] block mb-1">
-                      Project Specification #{activeAssignment.id}
-                    </span>
-                    <h2 className="font-display font-extrabold text-xl sm:text-2xl text-[var(--text-heading)]">
+                    <div className="mb-1">
+                      <IdCell value={activeAssignment.id} />
+                    </div>
+                    <h2 className="font-semibold text-xl" style={{ color: 'var(--portal-text)' }}>
                       {activeAssignment.sanitizedBrief.title}
                     </h2>
                   </div>
 
                   <div className="flex items-center gap-3">
                     {canViewClientInfo ? (
-                      <div className="p-2.5 px-4 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-400 text-xs">
-                        <div className="font-bold flex items-center gap-1.5">
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Client: {activeAssignment.clientName} ({activeAssignment.clientCompany})</span>
+                      <div
+                        className="p-2.5 px-3 border text-xs"
+                        style={{
+                          backgroundColor: 'var(--portal-bg)',
+                          borderColor: 'var(--portal-border)',
+                          borderRadius: 'var(--portal-radius-sm)',
+                          color: 'var(--portal-text)',
+                        }}
+                      >
+                        <div className="font-medium">
+                          Client: {activeAssignment.clientName} ({activeAssignment.clientCompany})
                         </div>
-                        <div className="text-[10px] opacity-80 mt-0.5">Budget: ${activeAssignment.totalBudget} · {activeAssignment.clientEmail}</div>
+                        <div className="text-xs mt-0.5" style={{ color: 'var(--portal-text-muted)' }}>
+                          Budget: ${activeAssignment.totalBudget} · {activeAssignment.clientEmail}
+                        </div>
                       </div>
                     ) : (
-                      <div className="p-2 px-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold flex items-center gap-1.5">
-                        <Shield className="w-3.5 h-3.5" />
-                        <span>Sanitized Brief (Client Protected)</span>
-                      </div>
+                      <Tag>Sanitized Brief (Client Protected)</Tag>
                     )}
 
                     {PERMISSIONS.canCreateAssignment(currentTier) && (
                       <button
+                        type="button"
                         onClick={() => {
                           if (confirm(`Permanently delete assignment #${activeAssignment.id} (${activeAssignment.sanitizedBrief.title}) from the database?`)) {
                             deleteAssignment(activeAssignment.id);
                           }
                         }}
-                        className="p-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                        className="px-3 py-1.5 border text-xs font-medium cursor-pointer"
+                        style={{
+                          borderRadius: 'var(--portal-radius-sm)',
+                          borderColor: 'var(--portal-border)',
+                          color: 'var(--portal-status-danger)',
+                        }}
                         title="Delete Assignment from Database"
                       >
-                        <Trash2 className="w-4 h-4" />
-                        <span className="hidden sm:inline">Delete</span>
+                        Delete
                       </button>
                     )}
                   </div>
@@ -282,7 +298,7 @@ export const AssignmentWorkspace: React.FC = () => {
                       <ul className="space-y-1.5">
                         {activeAssignment.sanitizedBrief.deliverables.map((del, i) => (
                           <li key={i} className="text-xs text-[var(--text-body)] flex items-center gap-2">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--brand-teal)] flex-shrink-0" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand-teal)] flex-shrink-0" />
                             <span>{del}</span>
                           </li>
                         ))}
@@ -314,9 +330,8 @@ export const AssignmentWorkspace: React.FC = () => {
                 {/* Sub-Tasks Breakdown (Managed by Group Leader) */}
                 <div className="mt-6 pt-6 border-t border-[var(--border-subtle)]">
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-                      <CheckSquare className="w-3.5 h-3.5 text-[var(--brand-teal)]" />
-                      <span>Sprint Sub-Tasks</span>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Sprint Sub-Tasks
                     </h4>
                     <span className="text-[10px] font-mono text-[var(--brand-teal)]">
                       {activeAssignment.subTasks.filter(st => st.status === 'completed').length} / {activeAssignment.subTasks.length} Completed
@@ -338,12 +353,12 @@ export const AssignmentWorkspace: React.FC = () => {
                           }`}
                         >
                           <div className="flex items-center space-x-2.5">
-                            <div className={`w-4 h-4 rounded-md border flex items-center justify-center ${
+                            <div className={`w-4 h-4 rounded-md border flex items-center justify-center text-[10px] font-bold ${
                               st.status === 'completed'
                                 ? 'bg-emerald-500 border-emerald-500 text-white'
                                 : 'border-[var(--border-subtle)]'
                             }`}>
-                              {st.status === 'completed' && <Check className="w-3 h-3 stroke-[3]" />}
+                              {st.status === 'completed' && '✓'}
                             </div>
                             <span className={`text-xs font-semibold ${st.status === 'completed' ? 'line-through opacity-70' : ''}`}>
                               {st.title}
@@ -393,9 +408,8 @@ export const AssignmentWorkspace: React.FC = () => {
 
                 {/* Deliverable Submissions */}
                 <div className="mt-6 pt-6 border-t border-[var(--border-subtle)]">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3 flex items-center gap-1.5">
-                    <Paperclip className="w-3.5 h-3.5 text-[var(--brand-teal)]" />
-                    <span>Deliverables & Staging Links</span>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">
+                    Deliverables & Staging Links
                   </h4>
 
                   <div className="space-y-2 mb-4">
@@ -412,10 +426,9 @@ export const AssignmentWorkspace: React.FC = () => {
                             href={del.linkUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center space-x-1 text-xs text-[var(--brand-teal)] hover:underline font-bold"
+                            className="text-xs text-[var(--brand-teal)] hover:underline font-bold"
                           >
-                            <span>Open Staging</span>
-                            <ExternalLink className="w-3 h-3" />
+                            Open Staging
                           </a>
                         )}
                       </div>
@@ -460,9 +473,8 @@ export const AssignmentWorkspace: React.FC = () => {
 
                 {/* Team Comment Thread */}
                 <div className="mt-6 pt-6 border-t border-[var(--border-subtle)]">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3 flex items-center gap-1.5">
-                    <MessageSquare className="w-3.5 h-3.5 text-[var(--brand-teal)]" />
-                    <span>Squad Discussion</span>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">
+                    Squad Discussion
                   </h4>
 
                   <div className="space-y-3 mb-4 max-h-60 overflow-y-auto">
@@ -492,9 +504,9 @@ export const AssignmentWorkspace: React.FC = () => {
                     />
                     <button
                       type="submit"
-                      className="p-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white shadow transition-all cursor-pointer"
+                      className="px-4 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow transition-all cursor-pointer"
                     >
-                      <Send className="w-4 h-4" />
+                      Send
                     </button>
                   </form>
                 </div>
@@ -535,9 +547,8 @@ export const AssignmentWorkspace: React.FC = () => {
 
               {/* Client Info (Confidential) */}
               <div className="p-4 rounded-2xl bg-purple-500/5 border border-purple-500/20 space-y-3">
-                <div className="text-[11px] font-bold text-purple-400 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Confidential Client Record (CEO & Manager only)</span>
+                <div className="text-[11px] font-bold text-purple-400">
+                  Confidential Client Record (CEO & Manager only)
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
@@ -621,7 +632,7 @@ export const AssignmentWorkspace: React.FC = () => {
                         }`}
                       >
                         <span className="truncate">{m.name}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 ml-1 flex-shrink-0" />}
+                        {isSelected && <span className="ml-1 text-[11px] font-bold flex-shrink-0">✓</span>}
                       </div>
                     );
                   })}

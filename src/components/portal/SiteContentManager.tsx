@@ -660,20 +660,20 @@ export const SiteContentManager: React.FC = () => {
       {/* Tabs */}
       <div className="flex items-center space-x-1.5 border-b border-[var(--border-subtle)] pb-2 overflow-x-auto">
         {[
-          { id: 'hero' as const,        label: '1. Hero Section',     icon: null,                                     status: 'live',     tip: 'Controls the main headline, subtext, badge, and stat tokens on the homepage' },
-          { id: 'valueProps' as const,  label: '2. Value Props',      icon: <Award className="w-3.5 h-3.5" />,        status: 'live',     tip: 'Key value propositions and advantages on the homepage' },
-          { id: 'services' as const,    label: '3. Services',         icon: <Layers className="w-3.5 h-3.5" />,       status: 'live',     tip: 'The capability cards shown on homepage and /services page' },
-          { id: 'work' as const,        label: '4. Work (Portfolio)', icon: <Briefcase className="w-3.5 h-3.5" />,    status: 'live',     tip: 'Manage 16:9 cards, sliding hover panels, and case study detail pages' },
-          { id: 'caseStudies' as const, label: 'Legacy Case Studies', icon: <Briefcase className="w-3.5 h-3.5" />,    status: 'fallback', tip: 'Legacy portfolio items' },
-          { id: 'testimonials' as const,label: '5. Testimonials',     icon: <Star className="w-3.5 h-3.5" />,         status: 'live',     tip: 'Client reviews shown on homepage' },
-          { id: 'team' as const,        label: '6. Team Profiles',    icon: <Users className="w-3.5 h-3.5" />,        status: 'live',     tip: 'Team members shown in the team section of the About page' },
-          { id: 'blog' as const,        label: '7. Blog & Insights',  icon: <FileText className="w-3.5 h-3.5" />,     status: 'live',     tip: 'Manage articles and technical guides on /blog and /blog/:slug' },
-          { id: 'faqs' as const,        label: '8. FAQs',             icon: <HelpCircle className="w-3.5 h-3.5" />,   status: 'live',     tip: 'Frequently asked questions shown across the platform' },
-          { id: 'about' as const,       label: '9. Company Story',    icon: <Info className="w-3.5 h-3.5" />,         status: 'live',     tip: 'Mission, vision, and company story shown on /about page' },
-          { id: 'contact' as const,     label: '10. Contact Info',    icon: <PhoneCall className="w-3.5 h-3.5" />,    status: 'live',     tip: 'Email, phone, and address shown on the /contact page sidebar' },
-          { id: 'careers' as const,     label: '11. Careers',         icon: <Briefcase className="w-3.5 h-3.5" />,    status: 'live',     tip: 'Manage open positions and messaging on /careers' },
-          { id: 'images' as const,      label: '12. Image Studio',    icon: <ImageIcon className="w-3.5 h-3.5" />,    status: 'live',     tip: 'Manage image slot overrides and custom assets' },
-          { id: 'newsletter' as const,  label: '13. Newsletter',      icon: <Mail className="w-3.5 h-3.5" />,         status: 'live',     tip: 'View newsletter subscribers and export to CSV' },
+          { id: 'hero' as const,        label: '1. Hero Section',     icon: null, status: 'live',     tip: 'Controls the main headline, subtext, badge, and stat tokens on the homepage' },
+          { id: 'valueProps' as const,  label: '2. Value Props',      icon: null, status: 'live',     tip: 'Key value propositions and advantages on the homepage' },
+          { id: 'services' as const,    label: '3. Services',         icon: null, status: 'live',     tip: 'The capability cards shown on homepage and /services page' },
+          { id: 'work' as const,        label: '4. Work (Portfolio)', icon: null, status: 'live',     tip: 'Manage 16:9 cards, sliding hover panels, and case study detail pages' },
+          { id: 'caseStudies' as const, label: 'Legacy Case Studies', icon: null, status: 'fallback', tip: 'Legacy portfolio items' },
+          { id: 'testimonials' as const,label: '5. Testimonials',     icon: null, status: 'live',     tip: 'Client reviews shown on homepage' },
+          { id: 'team' as const,        label: '6. Team Profiles',    icon: null, status: 'live',     tip: 'Team members shown in the team section of the About page' },
+          { id: 'blog' as const,        label: '7. Blog & Insights',  icon: null, status: 'live',     tip: 'Manage articles and technical guides on /blog and /blog/:slug' },
+          { id: 'faqs' as const,        label: '8. FAQs',             icon: null, status: 'live',     tip: 'Frequently asked questions shown across the platform' },
+          { id: 'about' as const,       label: '9. Company Story',    icon: null, status: 'live',     tip: 'Mission, vision, and company story shown on /about page' },
+          { id: 'contact' as const,     label: '10. Contact Info',    icon: null, status: 'live',     tip: 'Email, phone, and address shown on the /contact page sidebar' },
+          { id: 'careers' as const,     label: '11. Careers',         icon: null, status: 'live',     tip: 'Manage open positions and messaging on /careers' },
+          { id: 'images' as const,      label: '12. Image Studio',    icon: null, status: 'live',     tip: 'Manage image slot overrides and custom assets' },
+          { id: 'newsletter' as const,  label: '13. Newsletter',      icon: null, status: 'live',     tip: 'View newsletter subscribers and export to CSV' },
         ].map((tab) => (
           <button
             key={tab.id}

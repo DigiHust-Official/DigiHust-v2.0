@@ -2,37 +2,13 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
-  User as UserIcon,
-  Mail,
-  Phone,
-  Briefcase,
-  Shield,
-  Star,
-  Award,
-  DollarSign,
-  Calendar,
-  Clock,
-  ExternalLink,
-  Plus,
-  Trash2,
-  FileText,
-  AlertTriangle,
-  CheckCircle2,
-  ArrowRight,
-  TrendingUp,
-  History,
-  MessageSquare,
-  Tag,
-  Lock,
-  Upload,
-  Camera,
-  RefreshCw,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../../context/AppContext';
 import { User, UserRole, UserStatus, GroupId, SplitOverride } from '../../../types';
 import { PRESET_AVATARS, SHORT_INFO_MAX, isValidPortfolioUrl } from '../../portal/PortalNavbar';
 import { compressAvatarFile } from '../../../lib/utils';
+import { IdCell, StatusText, Tag as NeutralTag, getDisplayRoleLabel, getUserStatusDisplay, formatJoinedDate } from '../../portal/ui';
 
 interface UserProfileDrawerProps {
   user: User | null;
@@ -227,28 +203,17 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                 className="w-16 h-16 rounded-2xl object-cover ring-2 ring-[var(--brand-teal)] shadow-lg flex-shrink-0"
               />
               <div className="flex-1 pr-8">
-                <div className="flex items-center space-x-2 mb-1">
-                  {user.memberId && (
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                      {user.memberId}
-                    </span>
-                  )}
-                  <span className="text-[10px] uppercase font-extrabold px-2 py-0.5 rounded bg-[var(--brand-teal)]/20 text-[var(--text-heading)] border border-[var(--brand-teal)]/40">
-                    {user.role.replace('_', ' ')}
+                <div className="flex items-center space-x-3 mb-1">
+                  {user.memberId && <IdCell value={user.memberId} />}
+                  <span className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                    {getDisplayRoleLabel(user)}
                   </span>
-                  {getStatusBadge(user.status)}
+                  <StatusText {...getUserStatusDisplay(user.status)} />
                 </div>
-                <h2 className="font-display font-extrabold text-2xl text-[var(--text-heading)]">{user.name}</h2>
-                <p className="text-xs text-[var(--text-body)] font-medium">{user.title}</p>
-                <div className="flex items-center space-x-4 text-[11px] text-[var(--text-muted)] mt-2">
-                  <span className="flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>Joined: {user.joinedAt || '2024-06-10'}</span>
-                  </span>
-                  <span className="flex items-center gap-1 text-emerald-400 font-semibold">
-                    <Star className="w-3.5 h-3.5 fill-emerald-400" />
-                    <span>{user.rating} CSAT</span>
-                  </span>
+                <h2 className="font-semibold text-xl" style={{ color: 'var(--portal-text)' }}>{user.name}</h2>
+                <p className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>{user.title}</p>
+                <div className="flex items-center space-x-4 text-xs mt-1.5" style={{ color: 'var(--portal-text-muted)' }}>
+                  <span>Joined: {formatJoinedDate(user.joinedAt) || '10 Jun 2024'}</span>
                 </div>
               </div>
             </div>
@@ -283,10 +248,9 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                 </button>
                 <button
                   onClick={handleDeleteMember}
-                  className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-xs font-bold text-rose-400 border border-rose-500/30 transition-colors cursor-pointer ml-auto flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-xs font-bold text-rose-400 border border-rose-500/30 transition-colors cursor-pointer ml-auto"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Remove Member</span>
+                  Remove Member
                 </button>
               </div>
             )}
@@ -355,10 +319,9 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                             <button
                               type="button"
                               onClick={() => drawerFileInputRef.current?.click()}
-                              className="flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              className="px-2.5 py-1 rounded-lg bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-[11px] font-bold cursor-pointer transition-colors"
                             >
-                              <Upload className="w-3 h-3" />
-                              <span>Upload Photo</span>
+                              Upload Photo
                             </button>
                             <button
                               type="button"
@@ -366,10 +329,9 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                                 const initialsUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}&background=1F7A8C&color=fff&size=256`;
                                 setEditAvatarUrl(initialsUrl);
                               }}
-                              className="flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-[11px] font-medium cursor-pointer hover:bg-[var(--bg-subtle)]"
+                              className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-heading)] text-[11px] font-medium cursor-pointer hover:bg-[var(--bg-subtle)]"
                             >
-                              <RefreshCw className="w-3 h-3 text-[var(--brand-teal)]" />
-                              <span>Use Initials</span>
+                              Use Initials
                             </button>
                           </div>
                         </div>
@@ -493,32 +455,25 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                 ) : (
                   <>
                     {/* Performance Stat Strip */}
-                    <div className="grid grid-cols-3 gap-3">
-                      <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-                        <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold">Client CSAT</span>
-                        <p className="font-display font-extrabold text-lg text-amber-400 mt-0.5">
-                          {user.rating || 5.0} / 5.0
-                        </p>
-                      </div>
-                      <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-                        <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold">On-Time %</span>
-                        <p className="font-display font-extrabold text-lg text-emerald-400 mt-0.5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="p-4 border text-center" style={{ backgroundColor: 'var(--portal-surface)', borderColor: 'var(--portal-border)', borderRadius: 'var(--portal-radius-sm)' }}>
+                        <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>On-Time %</span>
+                        <p className="font-semibold text-lg mt-0.5" style={{ color: 'var(--portal-text)' }}>
                           {user.onTimeDeliveryPct || 98}%
                         </p>
                       </div>
-                      <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-                        <span className="text-[10px] text-[var(--text-muted)] uppercase font-bold">Projects</span>
-                        <p className="font-display font-extrabold text-lg text-purple-400 mt-0.5">
+                      <div className="p-4 border text-center" style={{ backgroundColor: 'var(--portal-surface)', borderColor: 'var(--portal-border)', borderRadius: 'var(--portal-radius-sm)' }}>
+                        <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>Projects</span>
+                        <p className="font-semibold text-lg mt-0.5" style={{ color: 'var(--portal-text)' }}>
                           {user.completedProjectsCount}
                         </p>
                       </div>
                     </div>
 
                     {/* Contact & Verification info */}
-                    <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3 text-xs">
-                      <h4 className="font-bold text-[var(--text-heading)] flex items-center gap-1.5">
-                        <Shield className="w-4 h-4 text-[var(--brand-teal)]" />
-                        <span>Identity & Credentials</span>
+                    <div className="p-5 border space-y-3 text-xs" style={{ backgroundColor: 'var(--portal-surface)', borderColor: 'var(--portal-border)', borderRadius: 'var(--portal-radius-md)' }}>
+                      <h4 className="font-semibold" style={{ color: 'var(--portal-text)' }}>
+                        Identity & Credentials
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[var(--text-body)]">
                         <div>
@@ -528,14 +483,6 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                         <div>
                           <span className="text-[var(--text-dim)] block">Phone / WhatsApp:</span>
                           <span className="font-semibold text-[var(--text-heading)]">{user.phone || '+92 300 0000000'}</span>
-                        </div>
-                        <div>
-                          <span className="text-[var(--text-dim)] block">Digiskill Certificate:</span>
-                          <span className="font-semibold text-[var(--text-heading)]">{user.digiskillBatch || 'Verified Alumnus'}</span>
-                        </div>
-                        <div>
-                          <span className="text-[var(--text-dim)] block">Hourly Rate:</span>
-                          <span className="font-semibold text-emerald-400">${user.hourlyRate || 30}/hr</span>
                         </div>
                       </div>
                     </div>
@@ -549,19 +496,13 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                     )}
 
                     {/* Skills Tags */}
-                    <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-                      <h4 className="text-xs font-bold text-[var(--text-heading)] mb-3 flex items-center gap-1.5">
-                        <Tag className="w-4 h-4 text-[var(--brand-teal)]" />
-                        <span>Verified Digiskill Skillsets</span>
+                    <div className="p-5 border" style={{ backgroundColor: 'var(--portal-surface)', borderColor: 'var(--portal-border)', borderRadius: 'var(--portal-radius-md)' }}>
+                      <h4 className="text-xs font-semibold mb-3" style={{ color: 'var(--portal-text)' }}>
+                        Skillsets
                       </h4>
                       <div className="flex flex-wrap gap-2">
                         {user.specialties.map((spec) => (
-                          <span
-                            key={spec}
-                            className="px-2.5 py-1 rounded-lg bg-[var(--bg-page)] text-[var(--text-body)] border border-[var(--border-subtle)] text-xs font-semibold"
-                          >
-                            {spec}
-                          </span>
+                          <NeutralTag key={spec}>{spec}</NeutralTag>
                         ))}
                       </div>
                     </div>
@@ -577,9 +518,8 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                   <h4 className="text-xs font-bold text-[var(--text-heading)] uppercase tracking-wider">
                     Assigned Projects & Deliverables
                   </h4>
-                  <Link to="/dashboard" className="text-xs font-bold text-[var(--text-heading)] hover:underline flex items-center gap-1">
-                    <span>Open Kanban Board</span>
-                    <ExternalLink className="w-3 h-3" />
+                  <Link to="/dashboard" className="text-xs font-bold text-[var(--text-heading)] hover:underline">
+                    Open Kanban Board
                   </Link>
                 </div>
 
@@ -695,8 +635,10 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                         <button
                           onClick={() => deleteUserNote(user.id, note.id)}
                           className="p-1 rounded text-[var(--text-dim)] hover:text-rose-400"
+                          title="Delete note"
+                          aria-label="Delete note"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -776,10 +718,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
               animate={{ scale: 1, opacity: 1 }}
               className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4"
             >
-              <div className="flex items-center space-x-3 text-amber-400">
-                <AlertTriangle className="w-6 h-6" />
-                <h3 className="font-bold text-lg text-[var(--text-heading)]">Reassign Role & Squad</h3>
-              </div>
+              <h3 className="font-bold text-lg text-[var(--text-heading)]">Reassign Role & Squad</h3>
               <p className="text-xs text-[var(--text-body)] leading-relaxed">
                 Promoting or reassigning talent alters their default project management cut and squad reporting hierarchy.
               </p>

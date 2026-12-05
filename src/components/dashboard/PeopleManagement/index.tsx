@@ -1,15 +1,5 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Users,
-  UserCheck,
-  Layers,
-  DollarSign,
-  TrendingUp,
-  Shield,
-  UserPlus,
-  RefreshCw,
-} from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { User } from '../../../types';
 import { PeopleDirectory } from './PeopleDirectory';
@@ -33,18 +23,17 @@ export const PeopleManagementPanel: React.FC = () => {
   const pendingApplicantsCount = applicants.filter((a) => a.status === 'pending').length;
 
   const tabs = [
-    { id: 'directory', label: 'People Directory', icon: <Users className="w-4 h-4" /> },
+    { id: 'directory', label: 'People Directory' },
     {
       id: 'applicants',
       label: 'Applicant Queue',
-      icon: <UserCheck className="w-4 h-4" />,
       badge: pendingApplicantsCount > 0 ? pendingApplicantsCount : undefined,
     },
-    { id: 'squads', label: 'Squad Matrix', icon: <Layers className="w-4 h-4" /> },
+    { id: 'squads', label: 'Squad Matrix' },
     ...(isManagement
       ? [
-          { id: 'splits', label: 'Split Overrides', icon: <DollarSign className="w-4 h-4" /> },
-          { id: 'analytics', label: 'Analytics', icon: <TrendingUp className="w-4 h-4" /> },
+          { id: 'splits', label: 'Split Overrides' },
+          { id: 'analytics', label: 'Analytics' },
         ]
       : []),
   ];
@@ -56,9 +45,8 @@ export const PeopleManagementPanel: React.FC = () => {
       <div className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <div className="flex items-center space-x-2 mb-2">
-            <span className="text-[10px] font-extrabold px-3 py-1 rounded-full bg-[var(--brand-teal)]/20 text-[var(--text-heading)] border border-[var(--brand-teal)]/40 uppercase tracking-widest flex items-center gap-1.5">
-              <Shield className="w-3 h-3 text-[var(--brand-teal)]" />
-              <span>Unified People & Community Admin</span>
+            <span className="text-[10px] font-extrabold px-3 py-1 rounded-full bg-[var(--brand-teal)]/20 text-[var(--text-heading)] border border-[var(--brand-teal)]/40 uppercase tracking-widest">
+              Unified People & Community Admin
             </span>
             <span className="text-xs text-[var(--text-muted)]">
               Role: <strong className="text-[var(--text-heading)] uppercase font-bold">{currentUser.role.replace('_', ' ')}</strong>
@@ -92,10 +80,9 @@ export const PeopleManagementPanel: React.FC = () => {
           {isManagement && (
             <button
               onClick={() => setIsInviteOpen(true)}
-              className="flex items-center justify-center space-x-2 px-5 py-3 rounded-2xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg shadow-md transition-all"
+              className="px-5 py-3 rounded-2xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg shadow-md transition-all cursor-pointer"
             >
-              <UserPlus className="w-4 h-4" />
-              <span>Invite Talent</span>
+              Invite Talent
             </button>
           )}
         </div>
@@ -121,7 +108,6 @@ export const PeopleManagementPanel: React.FC = () => {
                   transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                 />
               )}
-              <span className="relative z-10">{tab.icon}</span>
               <span className="relative z-10">{tab.label}</span>
               {tab.badge !== undefined && (
                 <span className="relative z-10 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-black text-[10px]">

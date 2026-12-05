@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Users, Mail, Shield, Send, CheckCircle2, AlertCircle, Plus, 
-  FileSpreadsheet, Filter, Search, UserCheck, Key, Lock, 
-  ShieldCheck, Settings, UserPlus, Ban, Check, X, Award, Printer, Eye,
-  Pin, PinOff, Crown, Download
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Search,
+  X,
+  Pin,
+  MoreHorizontal,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { User as UserType, UserRoleTier, GroupId, Certificate } from '../../types';
@@ -11,11 +11,21 @@ import { PERMISSIONS } from '../../lib/permissions';
 import { BulkImportModal } from './BulkImportModal';
 import { RoleManagementModal } from './RoleManagementModal';
 import { CertificatePrintView } from '../ui/CertificatePrintView';
-import { 
-  generateBuiltInCertificatePdf, 
-  stampCustomPdfTemplate, 
-  downloadPdfFile 
+import {
+  generateBuiltInCertificatePdf,
+  stampCustomPdfTemplate,
+  downloadPdfFile,
 } from '../../lib/pdfTemplateEngine';
+import {
+  PageHeader,
+  IdCell,
+  StatusText,
+  EmptyState,
+  HIERARCHY_TIER_LABELS,
+  getHierarchyBucket,
+  getUserStatusDisplay,
+  sortUsersByHierarchy,
+} from './ui';
 
 import { realtimeSync } from '../../lib/realtimeSync';
 
@@ -56,12 +66,29 @@ export const PeopleDirectoryView: React.FC = () => {
     showToast(isPinned ? 'Member unpinned.' : 'Member pinned to top.', 'info');
   };
 
-  // Helper to check CEO & Co-founders (Permanent Top Tier)
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const gridContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (gridContainerRef.current && !gridContainerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
+
+  // Helper to check CEO (strictly real role/tier)
   const isCeoOrFounder = (u: UserType) => {
-    if (u.isCeoMaster || u.roleTier === 'ceo') return true;
-    const t = (u.title || '').toLowerCase();
-    const r = (u.role || '').toLowerCase();
-    return t.includes('ceo') || t.includes('founder') || t.includes('co-founder') || r.includes('ceo');
+    return u.isCeoMaster === true || u.roleTier === 'ceo';
   };
 
   // Certificate Generator Modal States
@@ -98,32 +125,24 @@ export const PeopleDirectoryView: React.FC = () => {
 
   const query = (searchQuery || '').toLowerCase().trim();
 
-  const filteredUsers = visibleUsers.filter((u) => {
-    if (!u) return false;
-    const name = (u.name || '').toLowerCase();
-    const email = (u.email || '').toLowerCase();
-    const memberId = (u.memberId || '').toLowerCase();
-    const title = (u.title || '').toLowerCase();
-    const matchesSearch = !query || name.includes(query) || email.includes(query) || memberId.includes(query) || title.includes(query);
-    const matchesSquad = selectedSquad === 'all' || u.groupId === selectedSquad;
-    return matchesSearch && matchesSquad;
-  }).sort((a, b) => {
-    if (!a || !b) return 0;
-    // 1. Leadership always top priority
-    const aLeader = isCeoOrFounder(a);
-    const bLeader = isCeoOrFounder(b);
-    if (aLeader && !bLeader) return -1;
-    if (!aLeader && bLeader) return 1;
-
-    // 2. Pinned members next in exact chronological order
-    const aPinnedIdx = pinnedIds.indexOf(a.id);
-    const bPinnedIdx = pinnedIds.indexOf(b.id);
-    if (aPinnedIdx !== -1 && bPinnedIdx === -1) return -1;
-    if (aPinnedIdx === -1 && bPinnedIdx !== -1) return 1;
-    if (aPinnedIdx !== -1 && bPinnedIdx !== -1) return aPinnedIdx | bPinnedIdx;
-
-    return (a.name || '').localeCompare(b.name || '');
-  });
+  const filteredUsers = sortUsersByHierarchy(
+    visibleUsers.filter((u) => {
+      if (!u) return false;
+      const name = (u.name || '').toLowerCase();
+      const email = (u.email || '').toLowerCase();
+      const memberId = (u.memberId || '').toLowerCase();
+      const title = (u.title || '').toLowerCase();
+      const matchesSearch =
+        !query ||
+        name.includes(query) ||
+        email.includes(query) ||
+        memberId.includes(query) ||
+        title.includes(query);
+      const matchesSquad = selectedSquad === 'all' || u.groupId === selectedSquad;
+      return matchesSearch && matchesSquad;
+    }),
+    pinnedIds
+  );
 
   const handleOpenCertModal = (user: UserType) => {
     setCertModalUser(user);
@@ -212,83 +231,108 @@ export const PeopleDirectoryView: React.FC = () => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://digihust.com';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 lg:px-8 py-8 space-y-8">
-      
-      {/* Header Banner */}
+    <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2 text-xs font-bold text-[var(--brand-teal)] uppercase tracking-wider mb-1">
-            <Users className="w-3.5 h-3.5" />
-            <span>Staff & Specialist Ecosystem</span>
-          </div>
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-heading)]">
-            {currentTier === 'group_leader' ? 'Squad Roster' : 'People Directory & Credentialing'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--text-body)]">
-            {currentTier === 'group_leader'
-              ? `Manage your active squad members, capacity, and assignments.`
-              : `Manage permanent DGH identities, password access, roles, and 1-click certificate generation.`}
-          </p>
-        </div>
+        <PageHeader
+          title={currentTier === 'group_leader' ? 'Squad Roster' : 'People Directory'}
+          description={
+            currentTier === 'group_leader'
+              ? 'Manage your active squad members, capacity, and assignments.'
+              : 'Manage permanent DGH identities, password access, roles, and certificates.'
+          }
+          className="flex-1 border-b-0 pb-0"
+        />
 
         {/* Action Buttons (CEO & Manager only) */}
         {PERMISSIONS.canSendCredentials(currentTier) && (
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {PERMISSIONS.canCreateUserAccount(currentTier) && (
               <button
+                type="button"
                 onClick={() => setCreateAccountModalOpen(true)}
-                className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+                className="px-3.5 py-2 text-xs font-medium cursor-pointer"
+                style={{
+                  borderRadius: 'var(--portal-radius-sm)',
+                  backgroundColor: 'var(--portal-accent)',
+                  color: 'var(--portal-accent-contrast)',
+                }}
               >
-                <UserPlus className="w-4 h-4" />
-                <span>Create Staff Account</span>
+                Create Staff Account
               </button>
             )}
 
             <button
+              type="button"
               onClick={() => setIsImportOpen(true)}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-xs font-bold text-[var(--text-heading)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] transition-all cursor-pointer"
+              className="px-3.5 py-2 border text-xs font-medium cursor-pointer"
+              style={{
+                borderRadius: 'var(--portal-radius-sm)',
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                color: 'var(--portal-text)',
+              }}
             >
-              <FileSpreadsheet className="w-4 h-4 text-[var(--brand-teal)]" />
-              <span>Import Excel</span>
+              Import Excel
             </button>
           </div>
         )}
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-sm">
+      <div
+        className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 border"
+        style={{
+          backgroundColor: 'var(--p-surface)',
+          borderColor: 'var(--p-border)',
+          borderRadius: 'var(--p-radius-md)',
+          boxShadow: 'var(--p-shadow-sm)',
+        }}
+      >
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
+          <Search
+            className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--p-text-3)' }}
+          />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search name, DGH ID, title..."
-            className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl pl-10 pr-4 py-2 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
+            className="w-full border pl-9 pr-3 py-1.5 text-xs focus:outline-none"
+            style={{
+              backgroundColor: 'var(--p-input-bg)',
+              borderColor: 'var(--p-border-strong)',
+              borderRadius: 'var(--p-radius-sm)',
+              color: 'var(--p-text)',
+            }}
           />
         </div>
 
         {currentTier !== 'group_leader' && (
-          <div className="flex items-center space-x-2 w-full sm:w-auto overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             <button
+              type="button"
               onClick={() => setSelectedSquad('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                selectedSquad === 'all'
-                  ? 'bg-[var(--brand-teal)] text-white shadow-sm'
-                  : 'text-[var(--text-body)] hover:text-[var(--text-heading)] hover:bg-[var(--bg-subtle)]'
-              }`}
+              className="px-2.5 py-1.5 text-xs font-medium cursor-pointer transition-colors"
+              style={{
+                borderRadius: 'var(--p-radius-sm)',
+                backgroundColor: selectedSquad === 'all' ? 'var(--p-accent-soft)' : 'transparent',
+                color: selectedSquad === 'all' ? 'var(--p-accent-text)' : 'var(--p-text-2)',
+              }}
             >
               All Squads ({visibleUsers.length})
             </button>
             {groups.map((g) => (
               <button
                 key={g.id}
+                type="button"
                 onClick={() => setSelectedSquad(g.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  selectedSquad === g.id
-                    ? 'bg-[var(--brand-teal)] text-white shadow-sm'
-                    : 'text-[var(--text-body)] hover:text-[var(--text-heading)] hover:bg-[var(--bg-subtle)]'
-                }`}
+                className="px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
+                style={{
+                  borderRadius: 'var(--p-radius-sm)',
+                  backgroundColor: selectedSquad === g.id ? 'var(--p-accent-soft)' : 'transparent',
+                  color: selectedSquad === g.id ? 'var(--p-accent-text)' : 'var(--p-text-2)',
+                }}
               >
                 {g.name.split('&')[0]}
               </button>
@@ -297,134 +341,185 @@ export const PeopleDirectoryView: React.FC = () => {
         )}
       </div>
 
-      {/* People Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredUsers.map((u) => {
-          const squadObj = groups.find(g => g.id === u.groupId);
-          const isSuspended = u.status === 'suspended';
+      {/* People Cards Grouped by Role Section */}
+      <div ref={gridContainerRef} className="space-y-6">
+        {filteredUsers.length === 0 ? (
+          <EmptyState
+            title="No matching members"
+            description="Try adjusting your search or squad filter."
+          />
+        ) : (
+          HIERARCHY_TIER_LABELS.map((sectionLabel, bucketIdx) => {
+            const sectionUsers = filteredUsers.filter((u) => getHierarchyBucket(u) === bucketIdx);
+            if (sectionUsers.length === 0) return null;
 
-          return (
-            <div
-              key={u.id}
-              className={`p-6 rounded-3xl bg-[var(--bg-surface)] border transition-all flex flex-col justify-between ${
-                isSuspended ? 'border-rose-500/40 opacity-75' : 'border-[var(--border-subtle)] hover:border-[var(--brand-teal)]/40 hover:shadow-xl'
-              }`}
-            >
-              <div>
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="relative">
-                      <img src={u.avatarUrl} alt={u.name} className="w-12 h-12 rounded-2xl object-cover ring-2 ring-[var(--border-subtle)]" />
-                      {isCeoOrFounder(u) && (
-                        <span className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-amber-400 text-slate-950 shadow">
-                          <Crown className="w-3 h-3 fill-current" />
-                        </span>
-                      )}
-                      {!isCeoOrFounder(u) && pinnedIds.includes(u.id) && (
-                        <span className="absolute -top-1.5 -right-1.5 p-0.5 rounded-full bg-[var(--brand-teal)] text-white shadow">
-                          <Pin className="w-3 h-3 fill-current" />
-                        </span>
-                      )}
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-[var(--text-heading)] flex flex-wrap items-center gap-1.5">
-                        <span>{u.name}</span>
-                        {isCeoOrFounder(u) && (
-                          <span className="px-1.5 py-0.2 rounded bg-amber-400/15 text-amber-500 border border-amber-400/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-0.5">
-                            <Crown className="w-2.5 h-2.5" /> Leadership
-                          </span>
-                        )}
-                        {!isCeoOrFounder(u) && pinnedIds.includes(u.id) && (
-                          <span className="px-1.5 py-0.2 rounded bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--brand-teal)]/30 text-[9px] font-extrabold uppercase tracking-wider flex items-center gap-0.5">
-                            <Pin className="w-2.5 h-2.5 fill-current" /> Pinned
-                          </span>
-                        )}
-                        {isSuspended && <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 font-black uppercase">Suspended</span>}
-                      </h3>
-                      <p className="text-[11px] font-mono text-[var(--brand-teal)] font-bold">{u.memberId || 'DGH2600000'}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-1.5">
-                    {(currentTier === 'ceo' || currentTier === 'manager') && !isCeoOrFounder(u) && (
-                      <button
-                        onClick={() => togglePinUser(u.id)}
-                        className={`p-1.5 rounded-xl border transition-all cursor-pointer ${
-                          pinnedIds.includes(u.id)
-                            ? 'bg-[var(--brand-teal)] text-white border-[var(--brand-teal)]'
-                            : 'bg-[var(--bg-page)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--brand-teal)]'
-                        }`}
-                        title={pinnedIds.includes(u.id) ? 'Unpin member' : 'Pin member to top of directory'}
-                      >
-                        {pinnedIds.includes(u.id) ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
-                    <span className="text-[9px] uppercase font-black px-2 py-0.5 rounded-full bg-[var(--bg-page)] text-[var(--text-heading)] border border-[var(--border-subtle)]">
-                      {u.roleTier || u.role}
+            return (
+              <section key={sectionLabel} className="space-y-3">
+                <div
+                  className="flex items-center justify-between px-3 py-2 border text-[13px] font-semibold"
+                  style={{
+                    backgroundColor: 'var(--p-section-bg)',
+                    borderColor: 'var(--p-border-strong)',
+                    borderRadius: 'var(--p-radius-sm)',
+                    color: 'var(--p-text)',
+                  }}
+                >
+                  <span>
+                    {sectionLabel}
+                    <span className="ml-2 font-normal text-xs" style={{ color: 'var(--p-text-3)' }}>
+                      {sectionUsers.length}
                     </span>
-                  </div>
+                  </span>
                 </div>
 
-                <div className="space-y-2 mb-4 text-xs">
-                  <p className="text-[var(--text-body)] font-medium">{u.title}</p>
-                  <p className="text-[var(--text-muted)] text-[11px]">
-                    Squad: <strong className="text-[var(--text-heading)]">{squadObj?.name || 'General Core'}</strong>
-                  </p>
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {u.specialties?.slice(0, 3).map((spec) => (
-                      <span key={spec} className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--bg-page)] text-[var(--text-muted)] border border-[var(--border-subtle)]">
-                        {spec}
-                      </span>
-                    ))}
-                  </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {sectionUsers.map((u) => {
+                    const squadObj = groups.find((g) => g.id === u.groupId);
+                    const isSuspended = u.status === 'suspended';
+                    const isPinned = pinnedIds.includes(u.id);
+                    const canPin = (currentTier === 'ceo' || currentTier === 'manager') && !isCeoOrFounder(u);
+                    const canAdminMenu = PERMISSIONS.isCeoMaster(currentUser);
+                    const menuOpen = openMenuId === u.id;
+
+                    return (
+                      <div
+                        key={u.id}
+                        className="p-4 border flex flex-col gap-3 transition-colors"
+                        style={{
+                          backgroundColor: 'var(--p-surface)',
+                          borderColor: 'var(--p-border)',
+                          borderRadius: 'var(--p-radius-md)',
+                          boxShadow: 'var(--p-shadow-sm)',
+                          opacity: isSuspended ? 0.78 : 1,
+                        }}
+                      >
+                        {/* Top: Avatar | Name + Top-right Pin Icon & "..." Menu */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            <img
+                              src={u.avatarUrl}
+                              alt={u.name}
+                              className="w-10 h-10 rounded-full object-cover border shrink-0"
+                              style={{ borderColor: 'var(--p-border)' }}
+                            />
+                            <h3
+                              className="dh-name-wrap font-semibold text-sm flex-1 pt-0.5"
+                              style={{ color: 'var(--p-text)' }}
+                              title={u.name}
+                            >
+                              {u.name}
+                            </h3>
+                          </div>
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {canPin && (
+                              <button
+                                type="button"
+                                onClick={() => togglePinUser(u.id)}
+                                aria-label={isPinned ? 'Unpin' : 'Pin'}
+                                title={isPinned ? 'Unpin' : 'Pin'}
+                                className="w-7 h-7 flex items-center justify-center bg-transparent border-0 cursor-pointer"
+                                style={{
+                                  color: isPinned ? 'var(--p-accent)' : 'var(--p-text-3)',
+                                }}
+                              >
+                                <Pin
+                                  className={`w-4 h-4 ${isPinned ? 'fill-current' : ''}`}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            )}
+
+                            {canAdminMenu && (
+                              <div className="relative">
+                                <button
+                                  type="button"
+                                  aria-label={`Actions for ${u.name}`}
+                                  aria-expanded={menuOpen}
+                                  onClick={() => setOpenMenuId(menuOpen ? null : u.id)}
+                                  className="w-7 h-7 flex items-center justify-center bg-transparent border-0 cursor-pointer"
+                                  style={{ color: 'var(--p-text-3)' }}
+                                >
+                                  <MoreHorizontal className="w-4 h-4" />
+                                </button>
+
+                                {menuOpen && (
+                                  <div
+                                    className="absolute right-0 mt-1 w-40 border py-1 z-30 text-left"
+                                    style={{
+                                      backgroundColor: 'var(--p-surface)',
+                                      borderColor: 'var(--p-border)',
+                                      borderRadius: 'var(--p-radius-md)',
+                                      boxShadow: 'var(--p-shadow-menu)',
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        setSelectedUserForRole(u);
+                                      }}
+                                      className="w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-[var(--p-row-hover)] cursor-pointer"
+                                      style={{ color: 'var(--p-text)' }}
+                                    >
+                                      Role
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        setResetPwdUser(u);
+                                      }}
+                                      className="w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-[var(--p-row-hover)] cursor-pointer"
+                                      style={{ color: 'var(--p-text)' }}
+                                    >
+                                      Reset Password
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        toggleUserAccountStatus(u.id, 'CEO Discretion');
+                                      }}
+                                      className="w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-[var(--p-row-hover)] cursor-pointer"
+                                      style={{
+                                        color: isSuspended
+                                          ? 'var(--p-status-active)'
+                                          : 'var(--p-status-danger)',
+                                      }}
+                                    >
+                                      {isSuspended ? 'Activate' : 'Suspend'}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* ID + Status */}
+                        <div className="flex items-center gap-3">
+                          <IdCell value={u.memberId || 'DGH2600000'} />
+                          <StatusText {...getUserStatusDisplay(u.status)} />
+                        </div>
+
+                        {/* Title + Squad */}
+                        <div className="space-y-1 text-xs">
+                          <p className="dh-clamp-2" style={{ color: 'var(--p-text-2)' }} title={u.title}>
+                            {u.title || '—'}
+                          </p>
+                          <p className="dh-clamp-2" style={{ color: 'var(--p-text-3)' }}>
+                            Squad: {squadObj?.name || 'Executive'}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-
-              {/* Action Controls for CEO & Management */}
-              <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                {/* 1-Click Generate Certificate / Letter Button */}
-                {PERMISSIONS.canIssueCertificate(currentTier) && (
-                  <button
-                    onClick={() => handleOpenCertModal(u)}
-                    className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-[var(--brand-teal)] text-white text-[11px] font-bold shadow-sm hover:bg-[var(--brand-teal-hover)] transition-all cursor-pointer"
-                  >
-                    <Award className="w-3.5 h-3.5" />
-                    <span>Generate Cert / Letter</span>
-                  </button>
-                )}
-
-                {PERMISSIONS.isCeoMaster(currentUser) && (
-                  <div className="flex items-center space-x-1">
-                    <button
-                      onClick={() => setSelectedUserForRole(u)}
-                      className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-[var(--brand-teal-subtle)] border border-[var(--brand-teal)]/30 text-[var(--brand-teal)] hover:bg-[var(--brand-teal)] hover:text-white text-[10px] font-bold transition-all cursor-pointer"
-                    >
-                      <Shield className="w-3 h-3" />
-                      <span>Role</span>
-                    </button>
-
-                    <button
-                      onClick={() => setResetPwdUser(u)}
-                      className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-[var(--text-heading)] text-[10px] font-bold transition-all cursor-pointer"
-                      title="Reset Password"
-                    >
-                      <Key className="w-3 h-3 text-amber-400" />
-                    </button>
-
-                    <button
-                      onClick={() => toggleUserAccountStatus(u.id, 'CEO Discretion')}
-                      className={`p-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
-                        isSuspended ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
-                      }`}
-                      title={isSuspended ? 'Activate Account' : 'Suspend Account'}
-                    >
-                      <Ban className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
+              </section>
+            );
+          })
+        )}
       </div>
 
       {/* ── 1-CLICK GENERATE CERTIFICATE MODAL ── */}
@@ -432,13 +527,10 @@ export const PeopleDirectoryView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleGenerateCertificateSubmit} className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-              <div className="flex items-center space-x-2">
-                <Award className="w-5 h-5 text-[var(--brand-teal)]" />
-                <h3 className="font-bold text-base text-[var(--text-heading)]">
-                  Generate Certificate for {certModalUser.name}
-                </h3>
-              </div>
-              <button type="button" onClick={() => setCertModalUser(null)}><X className="w-5 h-5" /></button>
+              <h3 className="font-bold text-base text-[var(--text-heading)]">
+                Generate Certificate for {certModalUser.name}
+              </h3>
+              <button type="button" onClick={() => setCertModalUser(null)} aria-label="Close"><X className="w-5 h-5" /></button>
             </div>
 
             <div className="p-3.5 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] flex items-center space-x-3">
@@ -514,12 +606,9 @@ export const PeopleDirectoryView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl space-y-6 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)] print:hidden">
-              <div className="flex items-center space-x-2">
-                <Award className="w-5 h-5 text-[var(--brand-teal)]" />
-                <h3 className="font-bold text-lg text-[var(--text-heading)]">
-                  Generated Document: {generatedCertPreview.memberName}
-                </h3>
-              </div>
+              <h3 className="font-bold text-lg text-[var(--text-heading)]">
+                Generated Document: {generatedCertPreview.memberName}
+              </h3>
               <div className="flex items-center space-x-2">
                 <button
                   onClick={async () => {
@@ -538,17 +627,15 @@ export const PeopleDirectoryView: React.FC = () => {
                     const safeName = `${generatedCertPreview.memberName.replace(/\s+/g, '_')}_${(generatedCertPreview.documentTitle || generatedCertPreview.type).replace(/\s+/g, '_')}`;
                     downloadPdfFile(pdfBytes, safeName);
                   }}
-                  className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold shadow-md cursor-pointer hover:bg-[var(--brand-teal-hover)]"
+                  className="px-4 py-2 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold shadow-md cursor-pointer hover:bg-[var(--brand-teal-hover)]"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>Download Stamped PDF</span>
+                  Download Stamped PDF
                 </button>
                 <button
                   onClick={() => window.print()}
-                  className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs font-bold shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] text-[var(--text-heading)] text-xs font-bold shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
                 >
-                  <Printer className="w-4 h-4" />
-                  <span>Print</span>
+                  Print
                 </button>
                 <button
                   onClick={() => setGeneratedCertPreview(null)}
@@ -575,18 +662,19 @@ export const PeopleDirectoryView: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)] mb-4">
-              <div className="flex items-center space-x-2">
-                <UserPlus className="w-5 h-5 text-[var(--brand-teal)]" />
-                <h3 className="font-bold text-base text-[var(--text-heading)]">Create New Staff Account</h3>
-              </div>
-              <button onClick={() => setCreateAccountModalOpen(false)}><X className="w-5 h-5" /></button>
+              <h3 className="font-bold text-base text-[var(--text-heading)]">Create New Staff Account</h3>
+              <button onClick={() => setCreateAccountModalOpen(false)} aria-label="Close"><X className="w-5 h-5" /></button>
             </div>
 
             {createFeedback && (
-              <div className={`mb-4 p-3 rounded-2xl text-xs font-semibold flex items-center gap-2 ${
-                createFeedback.success ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400' : 'bg-rose-500/10 border border-rose-500/30 text-rose-400'
-              }`}>
-                {createFeedback.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+              <div
+                className="mb-4 p-3 border text-xs font-medium"
+                style={{
+                  borderRadius: 'var(--p-radius-sm)',
+                  borderColor: 'var(--p-border)',
+                  color: createFeedback.success ? 'var(--p-status-active)' : 'var(--p-status-danger)',
+                }}
+              >
                 <span>{createFeedback.message}</span>
               </div>
             )}

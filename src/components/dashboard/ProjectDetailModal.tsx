@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Project, GroupId, ProjectAssignment, PipelineStage } from '../../types';
-import { 
-  X, Shield, DollarSign, Users, CheckCircle2, Upload, MessageSquare, Send, Award, FileText, AlertTriangle, Layers, ArrowRight, UserPlus
-} from 'lucide-react';
+import { X } from 'lucide-react';
 
 interface Props {
   project: Project;
@@ -140,11 +138,10 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
                 navigator.clipboard.writeText(link);
                 alert(`✓ Client Live Project Tracker Link copied to clipboard:\n\n${link}\n\nThis read-only link shows live milestones & deliverables without internal financials.`);
               }}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[var(--brand-teal-subtle)] border border-[var(--brand-teal)]/40 hover:bg-[var(--brand-teal)] hover:text-white text-[var(--brand-teal)] text-xs font-bold transition-all cursor-pointer shadow-sm"
+              className="px-3 py-1.5 rounded-xl bg-[var(--brand-teal-subtle)] border border-[var(--brand-teal)]/40 hover:bg-[var(--brand-teal)] hover:text-white text-[var(--brand-teal)] text-xs font-bold transition-all cursor-pointer shadow-sm"
               title="Copy private read-only tracking link for the client"
             >
-              <Award className="w-3.5 h-3.5" />
-              <span>Copy Client Tracker Link</span>
+              Copy Client Tracker Link
             </button>
             <button onClick={onClose} className="p-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)] cursor-pointer">
               <X className="w-5 h-5" />
@@ -212,9 +209,8 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
             {/* Financial Split Section */}
             <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[var(--text-heading)] flex items-center gap-2">
-                  <DollarSign className="w-4 h-4 text-cyan-400" />
-                  <span>Project Financial Split & Percentage Allocation</span>
+                <h3 className="text-sm font-bold text-[var(--text-heading)]">
+                  Project Financial Split & Percentage Allocation
                 </h3>
                 {currentUser.role === 'management' && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">
@@ -332,9 +328,8 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
             {project.status === 'completed' && (
               <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/15 to-cyan-500/15 border border-emerald-500/30 flex items-center justify-between">
                 <div>
-                  <h4 className="font-bold text-[var(--text-heading)] text-sm flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-emerald-400" />
-                    <span>Project Complete & Approved</span>
+                  <h4 className="font-bold text-[var(--text-heading)] text-sm">
+                    Project Complete & Approved
                   </h4>
                   <p className="text-xs text-[var(--text-body)]">Release payouts according to stored split percentage rules.</p>
                 </div>
@@ -355,9 +350,8 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-[var(--text-heading)] flex items-center gap-2">
-                  <Users className="w-4 h-4 text-purple-400" />
-                  <span>Group Leader Team Assignment Engine</span>
+                <h3 className="text-sm font-bold text-[var(--text-heading)]">
+                  Group Leader Team Assignment Engine
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">Assign single freelancer or split the Freelancer Pool among multiple specialists</p>
               </div>
@@ -373,10 +367,9 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
                       sharePct: 0
                     }
                   ])}
-                  className="flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/30 text-xs font-semibold hover:bg-purple-500/30"
+                  className="px-3 py-1.5 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/30 text-xs font-semibold hover:bg-purple-500/30 cursor-pointer"
                 >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Add Team Member</span>
+                  Add Team Member
                 </button>
               )}
             </div>
@@ -458,9 +451,8 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
         {activeTab === 'deliverables' && (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[var(--text-heading)] flex items-center gap-2">
-                <Upload className="w-4 h-4 text-emerald-400" />
-                <span>Project Deliverables & Work Assets</span>
+              <h3 className="text-sm font-bold text-[var(--text-heading)]">
+                Project Deliverables & Work Assets
               </h3>
             </div>
 
@@ -532,9 +524,8 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
         {/* TAB 4: COMMENTS & TEAM DISCUSSION */}
         {activeTab === 'comments' && (
           <div className="space-y-6">
-            <h3 className="text-sm font-bold text-[var(--text-heading)] flex items-center gap-2">
-              <MessageSquare className="w-4 h-4 text-amber-400" />
-              <span>In-Project Team Discussion</span>
+            <h3 className="text-sm font-bold text-[var(--text-heading)]">
+              In-Project Team Discussion
             </h3>
 
             <div className="space-y-3 max-h-80 overflow-y-auto pr-2">
@@ -566,10 +557,9 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
               />
               <button 
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center space-x-1"
+                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send</span>
+                Send
               </button>
             </form>
           </div>

@@ -2,29 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  Briefcase,
-  Bell,
-  Users,
-  UserCheck,
-  Award,
-  FileEdit,
-  Settings,
   Search,
-  ChevronDown,
-  Menu,
   X,
-  User as UserIcon,
-  Key,
-  LogOut,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Check,
-  AlertCircle,
-  Upload,
-  Camera,
-  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LanguageSelector } from '../../ui/LanguageSelector';
@@ -45,7 +24,6 @@ import './tokens.css';
 interface SidebarItem {
   label: string;
   href: string;
-  icon: React.ReactNode;
   show: boolean;
 }
 
@@ -163,19 +141,16 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
           {
             label: 'Overview',
             href: '/portal/dashboard',
-            icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
             show: true,
           },
           {
             label: 'Assignments',
             href: '/portal/assignments',
-            icon: <Briefcase className="w-4 h-4 shrink-0" />,
             show: true,
           },
           {
             label: 'Announcements',
             href: '/portal/announcements',
-            icon: <Bell className="w-4 h-4 shrink-0" />,
             show: true,
           },
         ],
@@ -186,19 +161,16 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
           {
             label: 'Directory',
             href: '/portal/roster',
-            icon: <Users className="w-4 h-4 shrink-0" />,
             show: currentTier !== 'member',
           },
           {
             label: 'Applicants',
             href: '/portal/dashboard?tab=applicants',
-            icon: <UserCheck className="w-4 h-4 shrink-0" />,
             show: PERMISSIONS.canReviewApplicants(currentTier),
           },
           {
             label: 'Credentials',
             href: '/portal/certificates',
-            icon: <Award className="w-4 h-4 shrink-0" />,
             show: currentTier === 'ceo' || currentTier === 'manager',
           },
         ],
@@ -209,7 +181,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
           {
             label: 'Site CMS',
             href: '/portal/cms',
-            icon: <FileEdit className="w-4 h-4 shrink-0" />,
             show: PERMISSIONS.canEditWebsiteContent(currentTier, currentUser),
           },
         ],
@@ -220,7 +191,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
           {
             label: 'Settings',
             href: '/portal/migration',
-            icon: <Settings className="w-4 h-4 shrink-0" />,
             show: currentTier === 'ceo' || currentTier === 'manager',
           },
         ],
@@ -389,20 +359,13 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                   <li key={item.href}>
                     <Link
                       to={item.href}
-                      className="flex items-center gap-2.5 px-2.5 py-2 text-sm font-medium transition-colors"
+                      className="flex items-center px-2.5 py-2 text-sm font-medium transition-colors"
                       style={{
-                        borderRadius: 'var(--portal-radius-sm)',
-                        backgroundColor: active ? 'var(--portal-accent-soft)' : 'transparent',
-                        color: active ? 'var(--portal-accent)' : 'var(--portal-text-secondary)',
+                        borderRadius: 'var(--p-radius-sm)',
+                        backgroundColor: active ? 'var(--p-accent-soft)' : 'transparent',
+                        color: active ? 'var(--p-accent-text)' : 'var(--p-text-2)',
                       }}
                     >
-                      <span
-                        style={{
-                          color: active ? 'var(--portal-accent)' : 'var(--portal-text-muted)',
-                        }}
-                      >
-                        {item.icon}
-                      </span>
                       <span className="truncate">{item.label}</span>
                     </Link>
                   </li>
@@ -440,9 +403,9 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
       <aside
         className="hidden lg:block fixed inset-y-0 left-0 z-30 border-r"
         style={{
-          width: 'var(--portal-sidebar-w)',
-          backgroundColor: 'var(--portal-surface)',
-          borderColor: 'var(--portal-border)',
+          width: 'var(--p-sidebar-w)',
+          backgroundColor: 'var(--p-sidebar-bg)',
+          borderColor: 'var(--p-border)',
         }}
       >
         {sidebarContent}
@@ -458,8 +421,8 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
           <aside
             className="relative z-10 w-64 max-w-[80vw] h-full border-r"
             style={{
-              backgroundColor: 'var(--portal-surface)',
-              borderColor: 'var(--portal-border)',
+              backgroundColor: 'var(--p-sidebar-bg)',
+              borderColor: 'var(--p-border)',
             }}
           >
             {sidebarContent}
@@ -477,10 +440,10 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 type="button"
                 onClick={() => setMobileSidebarOpen(true)}
                 aria-label="Open navigation"
-                className="lg:hidden w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--portal-surface-subtle)] cursor-pointer"
+                className="lg:hidden px-2 h-7 rounded-full flex items-center justify-center hover:bg-[var(--portal-surface-subtle)] cursor-pointer text-xs font-medium"
                 style={{ color: 'var(--portal-text)' }}
               >
-                <Menu className="w-4 h-4" />
+                Menu
               </button>
               <span
                 className="text-xs sm:text-sm font-semibold truncate pl-1"
@@ -509,9 +472,9 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                   aria-label="Search portal"
                   className="w-full pl-8 pr-3 py-1 text-xs rounded-full border focus:outline-none transition-colors"
                   style={{
-                    backgroundColor: 'var(--portal-surface)',
-                    borderColor: searchFocused ? 'var(--portal-accent)' : 'var(--portal-border)',
-                    color: 'var(--portal-text)',
+                    backgroundColor: 'var(--p-input-bg)',
+                    borderColor: searchFocused ? 'var(--p-accent)' : 'var(--p-border-strong)',
+                    color: 'var(--p-text)',
                   }}
                 />
 
@@ -577,11 +540,10 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
               <a
                 href="/"
                 title="Public Website"
-                className="hidden md:inline-flex items-center gap-1 px-2.5 h-8 rounded-full text-xs font-medium transition-colors hover:bg-[var(--portal-surface-subtle)]"
+                className="hidden md:inline-flex items-center px-2.5 h-8 rounded-full text-xs font-medium transition-colors hover:bg-[var(--portal-surface-subtle)]"
                 style={{ color: 'var(--portal-text-secondary)' }}
               >
                 <span>Website</span>
-                <ExternalLink className="w-3 h-3" />
               </a>
 
               {/* Account Menu */}
@@ -617,12 +579,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                       {getPlainRoleLabel(currentTier)}
                     </div>
                   </div>
-                  <ChevronDown
-                    className={`w-3 h-3 transition-transform ${
-                      accountMenuOpen ? 'rotate-180' : ''
-                    }`}
-                    style={{ color: 'var(--portal-text-muted)' }}
-                  />
                 </button>
 
                 {accountMenuOpen && (
@@ -668,13 +624,9 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                         setAccountMenuOpen(false);
                         setEditProfileOpen(true);
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded cursor-pointer text-left"
+                      className="w-full flex items-center px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded cursor-pointer text-left"
                       style={{ color: 'var(--portal-text)' }}
                     >
-                      <UserIcon
-                        className="w-3.5 h-3.5"
-                        style={{ color: 'var(--portal-text-muted)' }}
-                      />
                       <span>Edit My Profile & Avatar</span>
                     </button>
 
@@ -684,23 +636,18 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                         setAccountMenuOpen(false);
                         setChangePwdOpen(true);
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded cursor-pointer text-left"
+                      className="w-full flex items-center px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded cursor-pointer text-left"
                       style={{ color: 'var(--portal-text)' }}
                     >
-                      <Key className="w-3.5 h-3.5" style={{ color: 'var(--portal-text-muted)' }} />
                       <span>Change Password</span>
                     </button>
 
                     <a
                       href="/"
-                      className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded"
+                      className="w-full flex items-center px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded"
                       style={{ color: 'var(--portal-text)' }}
                     >
                       <span>Public Website</span>
-                      <ExternalLink
-                        className="w-3.5 h-3.5"
-                        style={{ color: 'var(--portal-text-muted)' }}
-                      />
                     </a>
 
                     <div
@@ -710,10 +657,9 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded cursor-pointer text-left"
+                        className="w-full flex items-center px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--portal-surface-subtle)] rounded cursor-pointer text-left"
                         style={{ color: 'var(--portal-status-danger)' }}
                       >
-                        <LogOut className="w-3.5 h-3.5" />
                         <span>Sign Out</span>
                       </button>
                     </div>
@@ -759,7 +705,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
               {pwdFeedback && (
                 <div
-                  className="mb-4 p-3 border text-xs font-medium flex items-center gap-2"
+                  className="mb-4 p-3 border text-xs font-medium"
                   style={{
                     borderRadius: 'var(--portal-radius-sm)',
                     borderColor: 'var(--portal-border)',
@@ -768,11 +714,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                       : 'var(--portal-status-danger)',
                   }}
                 >
-                  {pwdFeedback.success ? (
-                    <Check className="w-4 h-4" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4" />
-                  )}
                   <span>
                     {pwdFeedback.success ? 'Password successfully updated!' : pwdFeedback.error}
                   </span>
@@ -805,15 +746,11 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                     <button
                       type="button"
                       onClick={() => setShowChangePwd(!showChangePwd)}
-                      className="absolute right-2.5 top-2 p-0.5 cursor-pointer"
+                      className="absolute right-2.5 top-2 px-1 text-[11px] font-medium cursor-pointer"
                       style={{ color: 'var(--portal-text-muted)' }}
                       aria-label={showChangePwd ? 'Hide password' : 'Show password'}
                     >
-                      {showChangePwd ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
+                      {showChangePwd ? 'Hide' : 'Show'}
                     </button>
                   </div>
                 </div>
@@ -930,9 +867,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                         className="w-16 h-16 rounded object-cover border"
                         style={{ borderColor: 'var(--portal-border)' }}
                       />
-                      <div className="absolute inset-0 bg-black/30 rounded opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                        <Camera className="w-5 h-5 text-white" />
-                      </div>
                     </div>
 
                     <div className="flex-1 space-y-2 text-center sm:text-left">
@@ -969,14 +903,13 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer"
+                          className="inline-flex items-center px-3 py-1.5 text-xs font-medium cursor-pointer"
                           style={{
                             borderRadius: 'var(--portal-radius-sm)',
                             backgroundColor: 'var(--portal-accent)',
                             color: 'var(--portal-accent-contrast)',
                           }}
                         >
-                          <Upload className="w-3.5 h-3.5" />
                           <span>Upload from Device</span>
                         </button>
 
@@ -989,7 +922,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                             setProfileAvatarUrl(initialsUrl);
                             showToast('Generated clean initials avatar.', 'info');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 border text-xs font-medium cursor-pointer"
+                          className="inline-flex items-center px-3 py-1.5 border text-xs font-medium cursor-pointer"
                           style={{
                             borderRadius: 'var(--portal-radius-sm)',
                             backgroundColor: 'var(--portal-surface)',
@@ -997,7 +930,6 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                             color: 'var(--portal-text)',
                           }}
                         >
-                          <RefreshCw className="w-3.5 h-3.5" />
                           <span>Use Initials</span>
                         </button>
                       </div>
@@ -1193,11 +1125,10 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                     <p
                       id="profile-portfolio-url-error"
                       role="alert"
-                      className="mt-1 text-[11px] font-medium flex items-center gap-1"
+                      className="mt-1 text-[11px] font-medium"
                       style={{ color: 'var(--portal-status-danger)' }}
                     >
-                      <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{portfolioUrlError}</span>
+                      {portfolioUrlError}
                     </p>
                   )}
                 </div>

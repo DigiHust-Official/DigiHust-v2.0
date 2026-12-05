@@ -8,6 +8,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { dbService } from '../../lib/dbService';
 import { Certificate, CertificateType, User as UserType, GroupId } from '../../types';
+import { PageHeader, IdCell, StatusText, EmptyState, HIERARCHY_TIER_LABELS, getHierarchyBucket, sortUsersByHierarchy } from './ui';
 
 interface DocumentUploadEntry {
   id: string;
@@ -26,7 +27,7 @@ interface DocumentUploadEntry {
 
 export const CertificateManager: React.FC = () => {
   const { 
-    certificates, users, currentTier, currentUser, groups,
+    certificates, users, currentTier, currentUser, groups, siteContent,
     attachMemberDriveDocument, toggleCertificateLock, toggleCertificateHidden,
     updateCertificateDriveUrl, deleteCertificate, showToast 
   } = useApp();
@@ -244,17 +245,27 @@ export const CertificateManager: React.FC = () => {
     }
   };
 
-  // Filtered members for Management table
-  const filteredUsers = (users || []).filter((u) => {
-    if (!u) return false;
-    const matchesSearch = 
-      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (u.memberId && u.memberId.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (u.title && u.title.toLowerCase().includes(searchQuery.toLowerCase()));
-    const matchesSquad = selectedSquad === 'all' || u.groupId === selectedSquad;
-    const matchesRole = selectedRoleFilter === 'all' || u.roleTier === selectedRoleFilter || u.role === selectedRoleFilter;
-    return matchesSearch && matchesSquad && matchesRole;
+  // Filtered & hierarchy-sorted members for Management table
+  const pinnedIds: string[] = siteContent?.pinnedMemberIds || [];
+  const filteredUsers = sortUsersByHierarchy(
+    (users || []).filter((u) => {
+      if (!u) return false;
+      const matchesSearch =
+        u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (u.memberId && u.memberId.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (u.title && u.title.toLowerCase().includes(searchQuery.toLowerCase()));
+      const matchesSquad = selectedSquad === 'all' || u.groupId === selectedSquad;
+      const matchesRole = selectedRoleFilter === 'all' || u.roleTier === selectedRoleFilter || u.role === selectedRoleFilter;
+      return matchesSearch && matchesSquad && matchesRole;
+    }),
+    pinnedIds
+  );
+
+  const bucketCounts: Record<number, number> = {};
+  filteredUsers.forEach((u) => {
+    const b = getHierarchyBucket(u);
+    bucketCounts[b] = (bucketCounts[b] || 0) + 1;
   });
 
   // Released vs Locked vs Hidden stats
@@ -269,68 +280,84 @@ export const CertificateManager: React.FC = () => {
   const myLockedVisibleCerts = myCertificates.filter(c => c.isLocked && !c.isHidden);
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-300">
-      
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-[var(--brand-teal)]/5 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="relative z-10 space-y-2">
-          <div className="flex items-center space-x-2.5">
-            <span className="p-2 rounded-xl bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-              <Award className="w-5 h-5" />
-            </span>
-            <span className="text-xs uppercase font-extrabold tracking-wider text-[var(--brand-teal)]">
-              Digital Credential & Letter Vault
-            </span>
-          </div>
-          <h1 className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)]">
-            Offer Letters & Experience Certificates
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--text-body)] max-w-2xl leading-relaxed">
-            {isManagement
-              ? 'Upload PDF certificates, attach Google Drive offer letters, and govern member credentials. Control whether documents are Released, Locked (visible as Pending), or Completely Hidden.'
-              : 'Access, view, and download your official DigiHust verified offer letters, experience certificates, and credentials.'}
-          </p>
-        </div>
-
-        {isManagement && (
-          <div className="relative z-10 flex flex-wrap items-center gap-2">
+    <div className="max-w-7xl mx-auto space-y-6">
+      <PageHeader
+        title="Offer Letters & Experience Certificates"
+        description={
+          isManagement
+            ? 'Upload PDF certificates, attach Google Drive offer letters, and manage member document release status.'
+            : 'Access, view, and download your official DigiHust offer letters and certificates.'
+        }
+        primaryAction={
+          isManagement ? (
             <button
+              type="button"
               onClick={() => handleOpenAttachModal(users[0] || currentUser, 'offer_letter')}
-              className="flex items-center space-x-2 px-5 py-3 rounded-2xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg hover:shadow-xl transition-all cursor-pointer"
+              className="px-3.5 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                borderRadius: 'var(--portal-radius-sm)',
+                backgroundColor: 'var(--portal-accent)',
+                color: 'var(--portal-accent-contrast)',
+              }}
             >
-              <UploadCloud className="w-4 h-4" />
-              <span>Upload / Attach Document</span>
+              Upload / Attach Document
             </button>
-          </div>
-        )}
-      </div>
+          ) : undefined
+        }
+      />
 
       {/* Metric Counters (Management Only) */}
       {isManagement && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-            <div className="text-[11px] font-bold uppercase text-[var(--text-muted)] mb-1">Total Talent Pool</div>
-            <div className="font-display font-black text-2xl text-[var(--text-heading)]">{users.length}</div>
-            <div className="text-[10px] text-[var(--text-muted)]">Verified member identities</div>
+          <div
+            className="p-4 border"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border)',
+              borderRadius: 'var(--portal-radius-md)',
+            }}
+          >
+            <div className="text-xs font-medium mb-1" style={{ color: 'var(--portal-text-muted)' }}>Total Talent Pool</div>
+            <div className="font-semibold text-xl" style={{ color: 'var(--portal-text)' }}>{users.length}</div>
+            <div className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>Verified member identities</div>
           </div>
-          <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-            <div className="text-[11px] font-bold uppercase text-[var(--text-muted)] mb-1">Total Uploaded Docs</div>
-            <div className="font-display font-black text-2xl text-[var(--text-heading)]">{totalCertsCount}</div>
-            <div className="text-[10px] text-[var(--text-muted)]">Verified files & Drive links</div>
+          <div
+            className="p-4 border"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border)',
+              borderRadius: 'var(--portal-radius-md)',
+            }}
+          >
+            <div className="text-xs font-medium mb-1" style={{ color: 'var(--portal-text-muted)' }}>Total Uploaded Docs</div>
+            <div className="font-semibold text-xl" style={{ color: 'var(--portal-text)' }}>{totalCertsCount}</div>
+            <div className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>Files & Drive links</div>
           </div>
-          <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-            <div className="text-[11px] font-bold uppercase text-emerald-400 mb-1">Released to Portal (🔓)</div>
-            <div className="font-display font-black text-2xl text-emerald-400">{releasedCertsCount}</div>
-            <div className="text-[10px] text-[var(--text-muted)]">Unlocked & downloadable</div>
+          <div
+            className="p-4 border"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border)',
+              borderRadius: 'var(--portal-radius-md)',
+            }}
+          >
+            <div className="text-xs font-medium mb-1" style={{ color: 'var(--portal-text-muted)' }}>Released</div>
+            <div className="font-semibold text-xl" style={{ color: 'var(--portal-text)' }}>{releasedCertsCount}</div>
+            <div className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>Unlocked & downloadable</div>
           </div>
-          <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-            <div className="text-[11px] font-bold uppercase text-amber-400 mb-1">Locked / Held (🔒)</div>
-            <div className="font-display font-black text-2xl text-amber-400">
-              {lockedVisibleCount} <span className="text-xs font-normal text-purple-400">({lockedHiddenCount} hidden)</span>
+          <div
+            className="p-4 border"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border)',
+              borderRadius: 'var(--portal-radius-md)',
+            }}
+          >
+            <div className="text-xs font-medium mb-1" style={{ color: 'var(--portal-text-muted)' }}>Locked</div>
+            <div className="font-semibold text-xl" style={{ color: 'var(--portal-text)' }}>
+              {lockedVisibleCount} <span className="text-xs font-normal" style={{ color: 'var(--portal-text-muted)' }}>({lockedHiddenCount} hidden)</span>
             </div>
-            <div className="text-[10px] text-[var(--text-muted)]">Pending Executive release</div>
+            <div className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>Pending Executive release</div>
           </div>
         </div>
       )}
@@ -338,76 +365,88 @@ export const CertificateManager: React.FC = () => {
       {/* ── MEMBER / SPECIALIST / INTERN VIEW (MY CREDENTIALS) ── */}
       {!isManagement && (
         <div className="space-y-6">
-          <div className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-6">
-            <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
+          <div
+            className="p-6 border space-y-6"
+            style={{
+              backgroundColor: 'var(--portal-surface)',
+              borderColor: 'var(--portal-border)',
+              borderRadius: 'var(--portal-radius-md)',
+            }}
+          >
+            <div
+              className="flex items-center justify-between pb-4 border-b"
+              style={{ borderColor: 'var(--portal-border)' }}
+            >
               <div>
-                <h2 className="font-display font-bold text-lg text-[var(--text-heading)]">
+                <h2 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
                   My Official Documents & Certificates
                 </h2>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Member ID: <strong className="text-[var(--brand-teal)] font-mono">{currentUser.memberId || 'DGH2600001'}</strong>
-                </p>
+                <div className="text-xs flex items-center gap-1.5 mt-0.5" style={{ color: 'var(--portal-text-muted)' }}>
+                  <span>Member ID:</span>
+                  <IdCell value={currentUser.memberId || 'DGH2600001'} />
+                </div>
               </div>
-              <span className="px-3 py-1 rounded-full bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] text-xs font-bold border border-[var(--border-subtle)]">
-                {myReleasedCerts.length} Released
-              </span>
+              <StatusText label={`${myReleasedCerts.length} Released`} tone="active" />
             </div>
 
             {myReleasedCerts.length === 0 && myLockedVisibleCerts.length === 0 ? (
-              <div className="p-12 text-center rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] space-y-3">
-                <Award className="w-12 h-12 text-[var(--text-muted)] mx-auto opacity-40" />
-                <h3 className="font-bold text-sm text-[var(--text-heading)]">No Credentials Issued Yet</h3>
-                <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                  Once DigiHust Management uploads and releases your official Internship Offer Letter, Completion Certificate, or Experience Document, it will appear here with an instant download button.
-                </p>
-              </div>
+              <EmptyState
+                title="No Credentials Issued Yet"
+                description="Once DigiHust Management uploads and releases your official documents, they will appear here."
+              />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Released Documents */}
                 {myReleasedCerts.map((cert) => (
                   <div
                     key={cert.id}
-                    className="p-6 rounded-2xl bg-[var(--bg-page)] border-2 border-emerald-500/30 hover:border-emerald-500/60 shadow-lg space-y-4 transition-all flex flex-col justify-between"
+                    className="p-5 border space-y-4 flex flex-col justify-between"
+                    style={{
+                      backgroundColor: 'var(--portal-bg)',
+                      borderColor: 'var(--portal-border)',
+                      borderRadius: 'var(--portal-radius-md)',
+                    }}
                   >
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>VERIFIED & RELEASED (🔓)</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                        <StatusText label="Released" tone="active" />
+                        <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                           Issued: {cert.issuedDate}
                         </span>
                       </div>
 
                       <div>
-                        <h4 className="font-display font-black text-base text-[var(--text-heading)] mb-1">
-                          {cert.documentTitle || cert.type.replace('_', ' ').toUpperCase()}
+                        <h4 className="font-semibold text-base mb-1" style={{ color: 'var(--portal-text)' }}>
+                          {cert.documentTitle || cert.type.replace('_', ' ')}
                         </h4>
-                        <p className="text-xs text-[var(--text-body)]">
-                          Role: <strong className="text-[var(--text-heading)]">{cert.roleTitle}</strong> · {cert.durationText || 'Verified Track'}
+                        <p className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                          Role: {cert.roleTitle} · {cert.durationText || 'Verified Track'}
                         </p>
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                        ID: {cert.id}
-                      </span>
+                    <div
+                      className="pt-3 border-t flex flex-wrap items-center justify-between gap-2"
+                      style={{ borderColor: 'var(--portal-border)' }}
+                    >
+                      <IdCell value={cert.id} />
                       {cert.driveUrl ? (
                         <a
                           href={cert.driveUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           download={cert.documentTitle ? `${cert.documentTitle.replace(/\s+/g, '_')}.pdf` : 'DigiHust_Credential.pdf'}
-                          className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-medium cursor-pointer"
+                          style={{
+                            borderRadius: 'var(--portal-radius-sm)',
+                            backgroundColor: 'var(--portal-accent)',
+                            color: 'var(--portal-accent-contrast)',
+                          }}
                         >
-                          <Download className="w-4 h-4" />
-                          <span>Download PDF</span>
-                          <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+                          Download PDF
                         </a>
                       ) : (
-                        <span className="text-xs text-[var(--text-muted)] font-medium">Ready for download</span>
+                        <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>Ready for download</span>
                       )}
                     </div>
                   </div>
@@ -417,32 +456,36 @@ export const CertificateManager: React.FC = () => {
                 {myLockedVisibleCerts.map((cert) => (
                   <div
                     key={cert.id}
-                    className="p-6 rounded-2xl bg-[var(--bg-page)] border-2 border-amber-500/30 opacity-85 space-y-4 flex flex-col justify-between"
+                    className="p-5 border space-y-4 flex flex-col justify-between"
+                    style={{
+                      backgroundColor: 'var(--portal-bg)',
+                      borderColor: 'var(--portal-border)',
+                      borderRadius: 'var(--portal-radius-md)',
+                    }}
                   >
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>LOCKED / UNDER MANAGEMENT REVIEW</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                        <StatusText label="Locked" tone="locked" />
+                        <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
                           Pending Release
                         </span>
                       </div>
 
                       <div>
-                        <h4 className="font-display font-bold text-base text-[var(--text-heading)] mb-1">
+                        <h4 className="font-semibold text-base mb-1" style={{ color: 'var(--portal-text)' }}>
                           {cert.documentTitle || 'Credential Document'}
                         </h4>
-                        <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                          This official document has been prepared by DigiHust Management and will unlock for download once executive review is complete.
+                        <p className="text-xs leading-relaxed" style={{ color: 'var(--portal-text-muted)' }}>
+                          This official document has been prepared by DigiHust Management and will unlock once executive review is complete.
                         </p>
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-amber-400 font-semibold flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Download link will activate upon release by CEO.</span>
+                    <div
+                      className="pt-3 border-t text-xs"
+                      style={{ borderColor: 'var(--portal-border)', color: 'var(--portal-text-muted)' }}
+                    >
+                      Download link will activate upon release by CEO.
                     </div>
                   </div>
                 ))}
@@ -456,15 +499,28 @@ export const CertificateManager: React.FC = () => {
       {isManagement && (
         <div className="space-y-4">
           {/* Search and Filters */}
-          <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
+          <div
+            className="p-3.5 border flex flex-wrap items-center justify-between gap-3"
+            style={{
+              backgroundColor: 'var(--p-surface)',
+              borderColor: 'var(--p-border)',
+              borderRadius: 'var(--p-radius-md)',
+            }}
+          >
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--p-text-3)' }} />
               <input
                 type="text"
-                placeholder="Search by Member Name, Member ID (e.g. DGH2600001), or Title..."
+                placeholder="Search by Name, ID, or Title..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-xs text-[var(--text-heading)] focus:outline-none focus:border-[var(--brand-teal)]"
+                className="w-full pl-9 pr-3 py-1.5 border text-xs focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--p-input-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  borderRadius: 'var(--p-radius-sm)',
+                  color: 'var(--p-text)',
+                }}
               />
             </div>
 
@@ -472,7 +528,13 @@ export const CertificateManager: React.FC = () => {
               <select
                 value={selectedSquad}
                 onChange={(e) => setSelectedSquad(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-xs text-[var(--text-heading)] focus:outline-none focus:border-[var(--brand-teal)]"
+                className="px-2.5 py-1.5 border text-xs focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--p-input-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  borderRadius: 'var(--p-radius-sm)',
+                  color: 'var(--p-text)',
+                }}
               >
                 <option value="all">All Squads</option>
                 {groups.map(g => (
@@ -483,7 +545,13 @@ export const CertificateManager: React.FC = () => {
               <select
                 value={selectedRoleFilter}
                 onChange={(e) => setSelectedRoleFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-xs text-[var(--text-heading)] focus:outline-none focus:border-[var(--brand-teal)]"
+                className="px-2.5 py-1.5 border text-xs focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--p-input-bg)',
+                  borderColor: 'var(--p-border-strong)',
+                  borderRadius: 'var(--p-radius-sm)',
+                  color: 'var(--p-text)',
+                }}
               >
                 <option value="all">All Roles</option>
                 <option value="intern">Interns</option>
@@ -495,228 +563,283 @@ export const CertificateManager: React.FC = () => {
             </div>
           </div>
 
-          {/* Members Table */}
-          <div className="rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden shadow-lg">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-page)] border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase tracking-wider font-extrabold">
-                  <tr>
-                    <th className="py-3.5 px-4 sm:px-6">Member Identity</th>
-                    <th className="py-3.5 px-4">Squad</th>
-                    <th className="py-3.5 px-4">Offer Letter</th>
-                    <th className="py-3.5 px-4">Experience / Completion</th>
-                    <th className="py-3.5 px-4 sm:px-6 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {filteredUsers.map((member) => {
-                    const memberCerts = (certificates || []).filter(c => c.memberId === member.id);
-                    const offerLetter = memberCerts.find(c => c.type === 'offer_letter');
-                    const expCert = memberCerts.find(c => c.type === 'internship_certificate' || c.type === 'experience_certificate' || c.type === 'completion_certificate');
-                    const otherCerts = memberCerts.filter(c => c.id !== offerLetter?.id && c.id !== expCert?.id);
-                    const squadObj = groups.find(g => g.id === member.groupId);
+          {/* Members Table (No horizontal scroll, grouped by Role) */}
+          <div
+            className="border"
+            style={{
+              backgroundColor: 'var(--p-surface)',
+              borderColor: 'var(--p-border)',
+              borderRadius: 'var(--p-radius-md)',
+              boxShadow: 'var(--p-shadow-sm)',
+            }}
+          >
+            <table className="w-full text-left text-xs border-collapse" style={{ tableLayout: 'fixed', width: '100%' }}>
+              <colgroup>
+                <col style={{ width: '25%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '19%' }} />
+                <col style={{ width: '19%' }} />
+                <col style={{ width: '8%' }} />
+              </colgroup>
+              <thead>
+                <tr
+                  className="text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--p-table-header-bg)',
+                    color: 'var(--p-text)',
+                  }}
+                >
+                  <th className="sticky top-0 z-10 py-2.5 px-3 border-b" style={{ backgroundColor: 'var(--p-table-header-bg)', borderColor: 'var(--p-border-strong)' }}>Name</th>
+                  <th className="sticky top-0 z-10 py-2.5 px-3 border-b" style={{ backgroundColor: 'var(--p-table-header-bg)', borderColor: 'var(--p-border-strong)' }}>ID</th>
+                  <th className="sticky top-0 z-10 py-2.5 px-3 border-b dh-col-squad" style={{ backgroundColor: 'var(--p-table-header-bg)', borderColor: 'var(--p-border-strong)' }}>Squad</th>
+                  <th className="sticky top-0 z-10 py-2.5 px-3 border-b" style={{ backgroundColor: 'var(--p-table-header-bg)', borderColor: 'var(--p-border-strong)' }}>Offer Letter</th>
+                  <th className="sticky top-0 z-10 py-2.5 px-3 border-b dh-col-title" style={{ backgroundColor: 'var(--p-table-header-bg)', borderColor: 'var(--p-border-strong)' }}>Experience / Completion</th>
+                  <th className="sticky top-0 z-10 py-2.5 px-3 border-b text-right" style={{ backgroundColor: 'var(--p-table-header-bg)', borderColor: 'var(--p-border-strong)' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredUsers.map((member, idx) => {
+                  const memberCerts = (certificates || []).filter(c => c.memberId === member.id);
+                  const offerLetter = memberCerts.find(c => c.type === 'offer_letter');
+                  const expCert = memberCerts.find(c => c.type === 'internship_certificate' || c.type === 'experience_certificate' || c.type === 'completion_certificate');
+                  const otherCerts = memberCerts.filter(c => c.id !== offerLetter?.id && c.id !== expCert?.id);
+                  const squadObj = groups.find(g => g.id === member.groupId);
+                  const currentBucket = getHierarchyBucket(member);
+                  const prevBucket = idx > 0 ? getHierarchyBucket(filteredUsers[idx - 1]) : -1;
+                  const showTierDivider = currentBucket !== prevBucket;
+                  const squadLabel = squadObj?.name.split('&')[0] || member.groupId || 'Executive';
 
-                    return (
-                      <tr key={member.id} className="hover:bg-[var(--bg-page)]/50 transition-colors">
+                  return (
+                    <React.Fragment key={member.id}>
+                      {showTierDivider && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-3 py-2 text-[13px] font-semibold border-t border-b"
+                            style={{
+                              backgroundColor: 'var(--p-section-bg)',
+                              borderColor: 'var(--p-border-strong)',
+                              color: 'var(--p-text)',
+                            }}
+                          >
+                            <span>{HIERARCHY_TIER_LABELS[currentBucket]}</span>
+                            <span className="ml-2 font-normal text-xs" style={{ color: 'var(--p-text-3)' }}>
+                              {bucketCounts[currentBucket] || 0}
+                            </span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr className="border-b last:border-b-0 hover:bg-[var(--p-row-hover)] transition-colors" style={{ borderColor: 'var(--p-border)' }}>
                         
-                        {/* Member Identity */}
-                        <td className="py-4 px-4 sm:px-6">
-                          <div className="flex items-center space-x-3">
+                        {/* Name */}
+                        <td className="py-3 px-3 align-middle">
+                          <div className="flex items-center space-x-2.5 min-w-0">
                             <img
                               src={member.avatarUrl}
                               alt={member.name}
-                              className="w-10 h-10 rounded-full object-cover border border-[var(--border-subtle)]"
+                              className="w-8 h-8 rounded-full object-cover border shrink-0"
+                              style={{ borderColor: 'var(--p-border)' }}
                             />
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-sm text-[var(--text-heading)]">{member.name}</span>
-                                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                                  {member.memberId || 'DGH2600001'}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                                <span>{member.title}</span>
-                                <span>·</span>
-                                <span className="uppercase font-extrabold text-[10px] text-[var(--brand-teal)]">
-                                  {member.roleTier || member.role}
-                                </span>
+                            <div className="min-w-0">
+                              <span className="dh-name-wrap font-medium text-[13px]" style={{ color: 'var(--p-text)' }} title={member.name}>
+                                {member.name}
+                              </span>
+                              <div className="dh-clamp-2 text-xs" style={{ color: 'var(--p-text-3)' }} title={member.title}>
+                                {member.title}
                               </div>
                             </div>
                           </div>
                         </td>
 
+                        {/* ID */}
+                        <td className="py-3 px-3 align-middle">
+                          <IdCell value={member.memberId || 'DGH2600001'} />
+                        </td>
+
                         {/* Squad */}
-                        <td className="py-4 px-4">
-                          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-heading)]">
-                            {squadObj?.name.split('&')[0] || member.groupId?.toUpperCase() || 'CORE'}
-                          </span>
+                        <td className="py-3 px-3 align-middle text-xs dh-col-squad" style={{ color: 'var(--p-text-2)' }} title={squadLabel}>
+                          <span className="dh-clamp-2">{squadLabel}</span>
                         </td>
 
                         {/* Offer Letter Column */}
-                        <td className="py-4 px-4">
+                        <td className="py-3.5 px-4">
                           {offerLetter ? (
                             <div className="space-y-1.5">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
                                 {/* Lock Toggle */}
                                 <button
+                                  type="button"
                                   onClick={() => toggleCertificateLock(offerLetter.id, !offerLetter.isLocked)}
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all ${
-                                    offerLetter.isLocked
-                                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25'
-                                      : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25'
-                                  }`}
+                                  className="cursor-pointer hover:underline"
                                   title={offerLetter.isLocked ? 'Click to Release to Member Portal' : 'Click to Lock / Hold Document'}
                                 >
-                                  {offerLetter.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                                  <span>{offerLetter.isLocked ? 'LOCKED' : 'RELEASED'}</span>
+                                  <StatusText
+                                    label={offerLetter.isLocked ? 'Locked' : 'Released'}
+                                    tone={offerLetter.isLocked ? 'locked' : 'active'}
+                                  />
                                 </button>
 
                                 {/* Visibility Toggle (if locked) */}
                                 {offerLetter.isLocked && (
                                   <button
+                                    type="button"
                                     onClick={() => toggleCertificateHidden(offerLetter.id, !offerLetter.isHidden)}
-                                    className={`p-1 rounded-lg transition-all cursor-pointer ${
-                                      offerLetter.isHidden 
-                                        ? 'bg-purple-500/15 text-purple-400 border border-purple-500/30' 
-                                        : 'hover:bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                                    }`}
-                                    title={offerLetter.isHidden ? 'Currently Completely Hidden (Click to make visible as Pending)' : 'Visible to member as Pending (Click to Hide)'}
+                                    className="p-1 rounded cursor-pointer"
+                                    style={{ color: offerLetter.isHidden ? 'var(--portal-accent)' : 'var(--portal-text-muted)' }}
+                                    aria-label={offerLetter.isHidden ? 'Show pending document' : 'Hide pending document'}
+                                    title={offerLetter.isHidden ? 'Currently Hidden (Click to show as Pending)' : 'Visible as Pending (Click to Hide)'}
                                   >
                                     {offerLetter.isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                                   </button>
                                 )}
 
-                                {/* Download / Open File */}
                                 {offerLetter.driveUrl && (
                                   <a
                                     href={offerLetter.driveUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     download={`${offerLetter.documentTitle || 'Offer_Letter'}.pdf`}
-                                    className="p-1 rounded-lg hover:bg-[var(--bg-subtle)] text-[var(--brand-teal)]"
-                                    title="Open / Download Document"
+                                    className="text-xs font-medium hover:underline"
+                                    style={{ color: 'var(--portal-accent)' }}
                                   >
-                                    <Download className="w-3.5 h-3.5" />
+                                    PDF
                                   </a>
                                 )}
 
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenEditModal(offerLetter)}
-                                  className="p-1 rounded-lg hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)]"
-                                  title="Edit Document / Replace File"
+                                  className="text-xs font-medium hover:underline cursor-pointer"
+                                  style={{ color: 'var(--portal-text-muted)' }}
                                 >
-                                  <Edit3 className="w-3.5 h-3.5" />
+                                  Edit
                                 </button>
                               </div>
-                              <div className="text-[11px] text-[var(--text-body)] truncate max-w-[160px]" title={offerLetter.documentTitle}>
+                              <div className="text-xs truncate max-w-[160px]" style={{ color: 'var(--portal-text-secondary)' }} title={offerLetter.documentTitle}>
                                 {offerLetter.documentTitle || 'Offer Letter'}
                               </div>
                             </div>
                           ) : (
                             <button
+                              type="button"
                               onClick={() => handleOpenAttachModal(member, 'offer_letter')}
-                              className="px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-[var(--text-muted)] hover:text-[var(--brand-teal)] text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                              className="px-2.5 py-1 border text-xs font-medium cursor-pointer"
+                              style={{
+                                borderColor: 'var(--portal-border)',
+                                borderRadius: 'var(--portal-radius-sm)',
+                                color: 'var(--portal-text-secondary)',
+                              }}
                             >
-                              <Plus className="w-3 h-3" />
-                              <span>Upload Offer</span>
+                              Upload Offer
                             </button>
                           )}
                         </td>
 
                         {/* Experience / Completion Certificate Column */}
-                        <td className="py-4 px-4">
+                        <td className="py-3 px-3 align-middle dh-col-title">
                           {expCert ? (
                             <div className="space-y-1.5">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
                                 {/* Lock Toggle */}
                                 <button
+                                  type="button"
                                   onClick={() => toggleCertificateLock(expCert.id, !expCert.isLocked)}
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all ${
-                                    expCert.isLocked
-                                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30 hover:bg-amber-500/25'
-                                      : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25'
-                                  }`}
+                                  className="cursor-pointer hover:underline"
                                   title={expCert.isLocked ? 'Click to Release to Member Portal' : 'Click to Lock / Hold Document'}
                                 >
-                                  {expCert.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                                  <span>{expCert.isLocked ? 'LOCKED' : 'RELEASED'}</span>
+                                  <StatusText
+                                    label={expCert.isLocked ? 'Locked' : 'Released'}
+                                    tone={expCert.isLocked ? 'locked' : 'active'}
+                                  />
                                 </button>
 
                                 {/* Visibility Toggle (if locked) */}
                                 {expCert.isLocked && (
                                   <button
+                                    type="button"
                                     onClick={() => toggleCertificateHidden(expCert.id, !expCert.isHidden)}
-                                    className={`p-1 rounded-lg transition-all cursor-pointer ${
-                                      expCert.isHidden 
-                                        ? 'bg-purple-500/15 text-purple-400 border border-purple-500/30' 
-                                        : 'hover:bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                                    }`}
-                                    title={expCert.isHidden ? 'Currently Completely Hidden (Click to make visible as Pending)' : 'Visible to member as Pending (Click to Hide)'}
+                                    className="p-1 rounded cursor-pointer"
+                                    style={{ color: expCert.isHidden ? 'var(--portal-accent)' : 'var(--portal-text-muted)' }}
+                                    aria-label={expCert.isHidden ? 'Show pending document' : 'Hide pending document'}
+                                    title={expCert.isHidden ? 'Currently Hidden (Click to show as Pending)' : 'Visible as Pending (Click to Hide)'}
                                   >
                                     {expCert.isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                                   </button>
                                 )}
 
-                                {/* Download / Open File */}
                                 {expCert.driveUrl && (
                                   <a
                                     href={expCert.driveUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     download={`${expCert.documentTitle || 'Certificate'}.pdf`}
-                                    className="p-1 rounded-lg hover:bg-[var(--bg-subtle)] text-[var(--brand-teal)]"
-                                    title="Open / Download Document"
+                                    className="text-xs font-medium hover:underline"
+                                    style={{ color: 'var(--portal-accent)' }}
                                   >
-                                    <Download className="w-3.5 h-3.5" />
+                                    PDF
                                   </a>
                                 )}
 
                                 <button
+                                  type="button"
                                   onClick={() => handleOpenEditModal(expCert)}
-                                  className="p-1 rounded-lg hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)]"
-                                  title="Edit Document / Replace File"
+                                  className="text-xs font-medium hover:underline cursor-pointer"
+                                  style={{ color: 'var(--portal-text-muted)' }}
                                 >
-                                  <Edit3 className="w-3.5 h-3.5" />
+                                  Edit
                                 </button>
                               </div>
-                              <div className="text-[11px] text-[var(--text-body)] truncate max-w-[160px]" title={expCert.documentTitle}>
+                              <div className="text-xs truncate max-w-[160px]" style={{ color: 'var(--portal-text-secondary)' }} title={expCert.documentTitle}>
                                 {expCert.documentTitle || 'Experience Certificate'}
                               </div>
                             </div>
                           ) : (
                             <button
+                              type="button"
                               onClick={() => handleOpenAttachModal(member, member.roleTier === 'intern' ? 'internship_certificate' : 'experience_certificate')}
-                              className="px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--border-subtle)] hover:border-[var(--brand-teal)] text-[var(--text-muted)] hover:text-[var(--brand-teal)] text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                              className="px-2.5 py-1 border text-xs font-medium cursor-pointer"
+                              style={{
+                                borderColor: 'var(--portal-border)',
+                                borderRadius: 'var(--portal-radius-sm)',
+                                color: 'var(--portal-text-secondary)',
+                              }}
                             >
-                              <Plus className="w-3 h-3" />
-                              <span>Upload Certificate</span>
+                              Upload Certificate
                             </button>
                           )}
                         </td>
 
                         {/* Actions & Other Attached Documents */}
-                        <td className="py-4 px-4 sm:px-6 text-right">
+                        <td className="py-3.5 px-4 sm:px-6 text-right">
                           <div className="flex items-center justify-end gap-2">
                             {otherCerts.length > 0 && (
-                              <span className="text-[10px] font-bold text-[var(--brand-teal)] bg-[var(--brand-teal-subtle)] px-2 py-0.5 rounded-full border border-[var(--border-subtle)]">
+                              <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
                                 +{otherCerts.length} more
                               </span>
                             )}
                             <button
+                              type="button"
                               onClick={() => handleOpenAttachModal(member, 'other')}
-                              className="px-3 py-1.5 rounded-xl bg-[var(--bg-page)] hover:bg-[var(--brand-teal)] text-[var(--text-heading)] hover:text-white border border-[var(--border-subtle)] text-[11px] font-bold transition-all cursor-pointer"
+                              className="px-2.5 py-1 border text-xs font-medium cursor-pointer"
+                              style={{
+                                backgroundColor: 'var(--portal-surface)',
+                                borderColor: 'var(--portal-border)',
+                                borderRadius: 'var(--portal-radius-sm)',
+                                color: 'var(--portal-text)',
+                              }}
                             >
-                              + Upload More
+                              Upload More
                             </button>
                           </div>
                         </td>
 
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

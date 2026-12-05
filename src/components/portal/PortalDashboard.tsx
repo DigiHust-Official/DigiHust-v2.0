@@ -1,17 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { 
-  Users, Briefcase, Award, Bell, CheckCircle2, 
-  ArrowRight, Shield, Layers, TrendingUp, Clock, PlusCircle, 
-  CheckSquare, FileText, Lock, Key, AlertCircle, UserCheck, UserPlus,
-  Mail, MessageSquare, ExternalLink, Calendar, Check, Download, Inbox
-} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { ForcePasswordReset } from './ForcePasswordReset';
 import { PERMISSIONS } from '../../lib/permissions';
 import { User, Certificate } from '../../types';
-import { PageHeader } from './ui';
+import { PageHeader, Tag, StatusText, IdCell, EmptyState } from './ui';
 
 import { PeopleDirectory } from '../dashboard/PeopleManagement/PeopleDirectory';
 import { UserProfileDrawer } from '../dashboard/PeopleManagement/UserProfileDrawer';
@@ -124,15 +117,14 @@ export const PortalDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsInviteOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium cursor-pointer"
+              className="inline-flex items-center px-3.5 py-2 text-xs font-medium cursor-pointer"
               style={{
                 borderRadius: 'var(--portal-radius-sm)',
                 backgroundColor: 'var(--portal-accent)',
                 color: 'var(--portal-accent-contrast)',
               }}
             >
-              <UserPlus className="w-4 h-4" />
-              <span>Invite Talent</span>
+              Invite Talent
             </button>
           ) : undefined
         }
@@ -142,77 +134,110 @@ export const PortalDashboard: React.FC = () => {
       {isManagement ? (
         <>
           {/* Executive Metrics */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
-            <div 
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div
               onClick={() => setMgmtTab('leads')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">Client Inquiries</span>
-                <Inbox className="w-4 h-4 text-[var(--brand-teal)]" />
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Client Inquiries
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
+                {leads.length}
               </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
-                {leads.length} Leads
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
                 {pendingLeadsCount > 0 ? `${pendingLeadsCount} new unreviewed` : 'Inbound project intakes'}
               </p>
             </div>
 
-            <div 
+            <div
               onClick={() => setMgmtTab('squads')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">Specialist Squads</span>
-                <Shield className="w-4 h-4 text-[var(--brand-teal)]" />
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Specialist Squads
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
+                {groups.length}
               </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
-                {groups.length} Squads
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)]">Active technical & creative divisions</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                Technical & creative divisions
+              </p>
             </div>
 
-            <div 
+            <div
               onClick={() => setMgmtTab('sprints')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">Active Sprints</span>
-                <Briefcase className="w-4 h-4 text-[var(--brand-teal)]" />
-              </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Active Sprints
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
                 {activeAssignmentsCount}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">Coordinated squad deliveries</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                Coordinated squad deliveries
+              </p>
             </div>
 
-            <div 
+            <div
               onClick={() => setMgmtTab('applicants')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">Applicant Pipeline</span>
-                <Layers className="w-4 h-4 text-[var(--brand-teal)]" />
-              </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Applicant Pipeline
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
                 {pendingApplicantsCount}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">Applications pending review</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                Applications pending review
+              </p>
             </div>
 
-            <div 
+            <div
               onClick={() => setMgmtTab('directory')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">Verified Staff</span>
-                <Award className="w-4 h-4 text-[var(--brand-teal)]" />
-              </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Verified Staff
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
                 {users.length}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">Active DGH member identities</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                Active member identities
+              </p>
             </div>
           </div>
 
@@ -241,22 +266,20 @@ export const PortalDashboard: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                 <div className="lg:col-span-7 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display font-bold text-base text-[var(--text-heading)] flex items-center gap-2">
-                      <Briefcase className="w-4 h-4 text-[var(--brand-teal)]" />
-                      <span>Current Sprint Assignments</span>
+                    <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                      Current Sprint Assignments
                     </h3>
-                    <Link to="/portal/assignments" className="text-xs font-bold text-[var(--brand-teal)] hover:underline">
-                      View All →
+                    <Link to="/portal/assignments" className="text-xs font-medium hover:underline" style={{ color: 'var(--portal-accent)' }}>
+                      View All
                     </Link>
                   </div>
 
                   <div className="space-y-3">
                     {visibleAssignments.length === 0 ? (
-                      <div className="p-8 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-                        <Briefcase className="w-8 h-8 text-[var(--text-muted)] mx-auto mb-3 opacity-50" />
-                        <p className="text-sm font-semibold text-[var(--text-heading)] mb-1">No Active Assignments</p>
-                        <p className="text-xs text-[var(--text-muted)]">No active sprint assignments exist.</p>
-                      </div>
+                      <EmptyState
+                        title="No Active Assignments"
+                        description="No active sprint assignments exist."
+                      />
                     ) : (
                       visibleAssignments.map((asgn) => {
                         const squadObj = groups.find(g => g.id === asgn.squad);
@@ -264,28 +287,33 @@ export const PortalDashboard: React.FC = () => {
                           <Link
                             key={asgn.id}
                             to="/portal/assignments"
-                            className="block p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)]/50 hover:shadow-lg transition-all"
+                            className="block p-4 border hover:bg-[var(--portal-surface-subtle)] transition-colors"
+                            style={{
+                              backgroundColor: 'var(--portal-surface)',
+                              borderColor: 'var(--portal-border)',
+                              borderRadius: 'var(--portal-radius-md)',
+                            }}
                           >
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                                {squadObj?.name.split('&')[0] || asgn.squad.toUpperCase()}
+                            <div className="flex items-center justify-between mb-1.5">
+                              <span className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                                {squadObj?.name.split('&')[0] || asgn.squad}
                               </span>
-                              <span className="text-[10px] font-mono text-[var(--text-muted)] uppercase">
+                              <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                                 Due: {asgn.sanitizedBrief.deadline}
                               </span>
                             </div>
-                            <h4 className="font-bold text-sm text-[var(--text-heading)] mb-1">
+                            <h4 className="font-semibold text-sm mb-1" style={{ color: 'var(--portal-text)' }}>
                               {asgn.sanitizedBrief.title}
                             </h4>
-                            <p className="text-xs text-[var(--text-body)] line-clamp-1 mb-3">
+                            <p className="text-xs line-clamp-1 mb-2.5" style={{ color: 'var(--portal-text-muted)' }}>
                               {asgn.sanitizedBrief.scope}
                             </p>
-                            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-subtle)]">
-                              <span>Lead: <strong className="text-[var(--text-heading)]">{asgn.assignedLeaderName || 'Direct Management'}</strong></span>
-                              <span className="text-[var(--brand-teal)] font-semibold flex items-center gap-1">
-                                <span>Open Workspace</span>
-                                <ArrowRight className="w-3 h-3" />
-                              </span>
+                            <div
+                              className="flex items-center justify-between text-xs pt-2 border-t"
+                              style={{ borderColor: 'var(--portal-border)', color: 'var(--portal-text-muted)' }}
+                            >
+                              <span>Lead: {asgn.assignedLeaderName || 'Direct Management'}</span>
+                              <span style={{ color: 'var(--portal-accent)' }}>Open Workspace</span>
                             </div>
                           </Link>
                         );
@@ -296,37 +324,36 @@ export const PortalDashboard: React.FC = () => {
 
                 <div className="lg:col-span-5 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display font-bold text-base text-[var(--text-heading)] flex items-center gap-2">
-                      <Bell className="w-4 h-4 text-[var(--brand-teal)]" />
-                      <span>Latest Announcements</span>
+                    <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                      Latest Announcements
                     </h3>
-                    <Link to="/portal/announcements" className="text-xs font-bold text-[var(--brand-teal)] hover:underline">
-                      View All →
+                    <Link to="/portal/announcements" className="text-xs font-medium hover:underline" style={{ color: 'var(--portal-accent)' }}>
+                      View All
                     </Link>
                   </div>
 
                   <div className="space-y-3">
                     {announcements.length === 0 ? (
-                      <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-                        <Bell className="w-6 h-6 text-[var(--text-muted)] mx-auto mb-2 opacity-50" />
-                        <p className="text-xs text-[var(--text-muted)]">No announcements posted yet.</p>
-                      </div>
+                      <EmptyState title="No announcements posted yet." />
                     ) : (
                       announcements.slice(0, 3).map((ann) => (
                         <div
                           key={ann.id}
-                          className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+                          className="p-4 border space-y-1.5"
+                          style={{
+                            backgroundColor: 'var(--portal-surface)',
+                            borderColor: 'var(--portal-border)',
+                            borderRadius: 'var(--portal-radius-md)',
+                          }}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-[9px] font-black uppercase tracking-wider text-[var(--brand-teal)] bg-[var(--brand-teal-subtle)] px-2 py-0.5 rounded">
-                              {(ann.scope || 'global').toUpperCase()}
-                            </span>
-                            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                            <Tag>{ann.scope === 'group' ? 'Squad' : 'Global'}</Tag>
+                            <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                               {ann.postedAt ? new Date(ann.postedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recent'}
                             </span>
                           </div>
-                          <h5 className="font-bold text-xs text-[var(--text-heading)]">{ann.title}</h5>
-                          <p className="text-[11px] text-[var(--text-body)] line-clamp-2 leading-relaxed">
+                          <h5 className="font-semibold text-xs" style={{ color: 'var(--portal-text)' }}>{ann.title}</h5>
+                          <p className="text-xs line-clamp-2 leading-relaxed" style={{ color: 'var(--portal-text-secondary)' }}>
                             {ann.content || ann.body || ''}
                           </p>
                         </div>
@@ -344,103 +371,111 @@ export const PortalDashboard: React.FC = () => {
         /* ── CONFIDENTIAL SPECIALIST & INTERN PORTAL OVERVIEW ── */
         <>
           {/* Personal Key Metrics */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-            
-            {/* Metric 1: My Squad */}
-            <div 
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div
               onClick={() => setStaffTab('my_squad')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">My Squad</span>
-                <Shield className="w-4 h-4 text-[var(--brand-teal)]" />
-              </div>
-              <div className="font-display font-black text-xl sm:text-2xl text-[var(--text-heading)] truncate mb-1" title={mySquad?.name}>
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                My Squad
+              </span>
+              <div className="font-semibold text-lg truncate mt-1" style={{ color: 'var(--portal-text)' }} title={mySquad?.name}>
                 {mySquad ? mySquad.name.split('&')[0] : 'Operations'}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {mySquad ? `Specialized Domain Division` : 'General Specialist Roster'}
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                {mySquad ? 'Domain Division' : 'General Roster'}
               </p>
             </div>
 
-            {/* Metric 2: Active Sprints */}
-            <div 
+            <div
               onClick={() => setStaffTab('my_sprints')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">My Projects</span>
-                <Briefcase className="w-4 h-4 text-[var(--brand-teal)]" />
-              </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                My Projects
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
                 {visibleAssignments.length}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">Active sprint engagements</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                Active sprint engagements
+              </p>
             </div>
 
-            {/* Metric 3: My Sub-Tasks */}
-            <div 
+            <div
               onClick={() => setStaffTab('my_tasks')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">Deliverables</span>
-                <CheckSquare className="w-4 h-4 text-[var(--brand-teal)]" />
-              </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1">
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Deliverables
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
                 {myCompletedTasksCount} / {mySubTasks.length}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {myPendingTasksCount === 0 ? 'All current tasks complete!' : `${myPendingTasksCount} tasks in progress`}
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                {myPendingTasksCount === 0 ? 'All tasks complete' : `${myPendingTasksCount} in progress`}
               </p>
             </div>
 
-            {/* Metric 4: Verified Documents (Clickable to jump to download tab) */}
-            <div 
+            <div
               onClick={() => setStaffTab('my_documents')}
-              className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-teal)] shadow-md hover:shadow-xl hover:-translate-y-1.5 transition-all duration-200 ease-out cursor-pointer select-none group"
+              className="p-4 border cursor-pointer select-none transition-colors hover:bg-[var(--portal-surface-subtle)]"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-md)',
+                boxShadow: 'var(--portal-shadow-sm)',
+              }}
             >
-              <div className="flex items-center justify-between text-[var(--text-muted)] mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider group-hover:text-[var(--brand-teal)] transition-colors duration-150">
-                  Download Docs
-                </span>
-                <Award className="w-4 h-4 text-[var(--brand-teal)]" />
+              <span className="text-xs font-medium block" style={{ color: 'var(--portal-text-muted)' }}>
+                Documents
+              </span>
+              <div className="font-semibold text-xl mt-1" style={{ color: 'var(--portal-text)' }}>
+                {myReleasedCerts.length}
               </div>
-              <div className="font-display font-black text-2xl sm:text-3xl text-[var(--text-heading)] mb-1 flex items-center justify-between">
-                <span>{myReleasedCerts.length}</span>
-                <span className="text-xs text-[var(--brand-teal)] font-bold group-hover:translate-x-0.5 transition-transform duration-150">Download →</span>
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {myReleasedCerts.length > 0 ? `${myReleasedCerts.length} verified PDF(s) ready` : 'Offer letters & certificates'}
+              <p className="text-xs mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                {myReleasedCerts.length > 0 ? `${myReleasedCerts.length} released` : 'Offer letters & certificates'}
               </p>
             </div>
-
           </div>
 
           {/* Specialist Tab Panels */}
           <div className="min-h-[400px]">
-            
             {/* Panel 1: My Current Assignments */}
             {staffTab === 'my_sprints' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display font-bold text-base text-[var(--text-heading)] flex items-center gap-2">
-                    <Briefcase className="w-4 h-4 text-[var(--brand-teal)]" />
-                    <span>Your Active Project Deliverables</span>
+                  <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                    Your Active Project Deliverables
                   </h3>
-                  <span className="text-xs text-[var(--text-muted)]">
+                  <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
                     {visibleAssignments.length} Assigned Project(s)
                   </span>
                 </div>
 
                 {visibleAssignments.length === 0 ? (
-                  <div className="p-10 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center space-y-3">
-                    <Briefcase className="w-12 h-12 text-[var(--text-muted)] mx-auto opacity-40" />
-                    <h4 className="font-bold text-base text-[var(--text-heading)]">No Active Assignments</h4>
-                    <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                      You are currently clear for new sprint cycles. When Management dispatches a new assignment, it will appear here with your task brief and deadlines.
-                    </p>
-                  </div>
+                  <EmptyState
+                    title="No Active Assignments"
+                    description="When Management dispatches a new assignment, it will appear here with your task brief and deadlines."
+                  />
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {visibleAssignments.map((asgn) => {
@@ -448,36 +483,48 @@ export const PortalDashboard: React.FC = () => {
                       return (
                         <div
                           key={asgn.id}
-                          className="p-6 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-sm space-y-4 flex flex-col justify-between"
+                          className="p-5 border space-y-4 flex flex-col justify-between"
+                          style={{
+                            backgroundColor: 'var(--portal-surface)',
+                            borderColor: 'var(--portal-border)',
+                            borderRadius: 'var(--portal-radius-md)',
+                          }}
                         >
-                          <div className="space-y-2.5">
+                          <div className="space-y-2">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                                {squadObj?.name || asgn.squad.toUpperCase()}
+                              <span className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                                {squadObj?.name || asgn.squad}
                               </span>
-                              <span className="text-[10px] font-mono font-bold text-[var(--text-muted)] bg-[var(--bg-page)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
+                              <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                                 Deadline: {asgn.sanitizedBrief.deadline}
                               </span>
                             </div>
 
-                            <h4 className="font-display font-bold text-base text-[var(--text-heading)]">
+                            <h4 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
                               {asgn.sanitizedBrief.title}
                             </h4>
-                            <p className="text-xs text-[var(--text-body)] line-clamp-2 leading-relaxed">
+                            <p className="text-xs line-clamp-2 leading-relaxed" style={{ color: 'var(--portal-text-secondary)' }}>
                               {asgn.sanitizedBrief.scope}
                             </p>
                           </div>
 
-                          <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between">
-                            <div className="text-[11px] text-[var(--text-muted)]">
-                              Lead: <strong className="text-[var(--text-heading)]">{asgn.assignedLeaderName || 'Direct Management'}</strong>
+                          <div
+                            className="pt-3 border-t flex items-center justify-between"
+                            style={{ borderColor: 'var(--portal-border)' }}
+                          >
+                            <div className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
+                              Lead: {asgn.assignedLeaderName || 'Direct Management'}
                             </div>
                             <Link
                               to="/portal/assignments"
-                              className="px-3.5 py-1.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+                              className="px-3 py-1.5 text-xs font-medium"
+                              style={{
+                                borderRadius: 'var(--portal-radius-sm)',
+                                backgroundColor: 'var(--portal-accent)',
+                                color: 'var(--portal-accent-contrast)',
+                              }}
                             >
-                              <span>Open Brief & Files</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
+                              Open Brief & Files
                             </Link>
                           </div>
                         </div>
@@ -492,55 +539,44 @@ export const PortalDashboard: React.FC = () => {
             {staffTab === 'my_tasks' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display font-bold text-base text-[var(--text-heading)] flex items-center gap-2">
-                    <CheckSquare className="w-4 h-4 text-[var(--brand-teal)]" />
-                    <span>Your Sprint Sub-Tasks & Checklists</span>
+                  <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                    Your Sprint Sub-Tasks & Checklists
                   </h3>
-                  <span className="text-xs text-[var(--text-muted)]">
+                  <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
                     {myCompletedTasksCount} of {mySubTasks.length} Completed
                   </span>
                 </div>
 
                 {mySubTasks.length === 0 ? (
-                  <div className="p-10 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center space-y-2">
-                    <CheckCircle2 className="w-10 h-10 text-[var(--brand-teal)] mx-auto opacity-50" />
-                    <h4 className="font-bold text-sm text-[var(--text-heading)]">All Tasks Clear</h4>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      You have no pending sub-tasks assigned at this moment.
-                    </p>
-                  </div>
+                  <EmptyState
+                    title="All Tasks Clear"
+                    description="You have no pending sub-tasks assigned at this moment."
+                  />
                 ) : (
                   <div className="space-y-2.5">
                     {mySubTasks.map((task) => (
                       <div
                         key={task.id}
-                        className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-4"
+                        className="p-4 border flex items-center justify-between gap-4"
+                        style={{
+                          backgroundColor: 'var(--portal-surface)',
+                          borderColor: 'var(--portal-border)',
+                          borderRadius: 'var(--portal-radius-md)',
+                        }}
                       >
-                        <div className="flex items-center space-x-3">
-                          <div className={`w-5 h-5 rounded-lg flex items-center justify-center ${
-                            task.status === 'completed'
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-[var(--bg-page)] border border-[var(--border-subtle)] text-[var(--text-muted)]'
-                          }`}>
-                            {task.status === 'completed' ? <Check className="w-3.5 h-3.5" /> : null}
+                        <div>
+                          <div className="font-medium text-sm" style={{ color: 'var(--portal-text)' }}>
+                            {task.title}
                           </div>
-                          <div>
-                            <div className="font-bold text-xs sm:text-sm text-[var(--text-heading)]">
-                              {task.title}
-                            </div>
-                            <div className="text-[10px] text-[var(--text-muted)]">
-                              Project: {task.assignmentTitle} · Due: {task.dueDate || task.deadline}
-                            </div>
+                          <div className="text-xs mt-0.5" style={{ color: 'var(--portal-text-muted)' }}>
+                            Project: {task.assignmentTitle} · Due: {task.dueDate || task.deadline}
                           </div>
                         </div>
 
-                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full ${
-                          task.status === 'completed'
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                        }`}>
-                          {task.status.replace('_', ' ')}
-                        </span>
+                        <StatusText
+                          label={task.status === 'completed' ? 'Completed' : 'In Progress'}
+                          tone={task.status === 'completed' ? 'active' : 'locked'}
+                        />
                       </div>
                     ))}
                   </div>
@@ -551,85 +587,91 @@ export const PortalDashboard: React.FC = () => {
             {/* Panel 3: Download Offer Letters & Certificates */}
             {staffTab === 'my_documents' && (
               <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+                <div
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b"
+                  style={{ borderColor: 'var(--portal-border)' }}
+                >
                   <div>
-                    <h3 className="font-display font-extrabold text-lg text-[var(--text-heading)] flex items-center gap-2">
-                      <Award className="w-5 h-5 text-[var(--brand-teal)]" />
-                      <span>Download Your Offer Letters & Certificates</span>
+                    <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                      Offer Letters & Certificates
                     </h3>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Official credentials verified by DigiHust Management. Download the PDF directly via Google Drive.
+                    <p className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
+                      Official credentials issued by DigiHust Management.
                     </p>
                   </div>
                   <Link
                     to="/portal/certificates"
-                    className="self-start sm:self-auto text-xs font-bold text-[var(--brand-teal)] hover:underline flex items-center gap-1"
+                    className="self-start sm:self-auto text-xs font-medium hover:underline"
+                    style={{ color: 'var(--portal-accent)' }}
                   >
-                    <span>Full Credentials Vault</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    Full Credentials Vault
                   </Link>
                 </div>
 
                 {myAllCerts.length === 0 ? (
-                  <div className="p-12 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center space-y-3">
-                    <Award className="w-14 h-14 text-[var(--text-muted)] mx-auto opacity-30" />
-                    <h4 className="font-display font-bold text-base text-[var(--text-heading)]">
-                      No Documents Issued Yet
-                    </h4>
-                    <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                      Once DigiHust Management generates and releases your official Offer Letter, Internship Certificate, or Experience Document, it will appear here with an instant Google Drive download button.
-                    </p>
-                  </div>
+                  <EmptyState
+                    title="No Documents Issued Yet"
+                    description="Once DigiHust Management releases your official documents, they will appear here."
+                  />
                 ) : (
                   <div className="space-y-4">
-                    {/* Released Credentials */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {myReleasedCerts.map((cert) => (
                         <div
                           key={cert.id}
-                          className="p-6 rounded-3xl bg-[var(--bg-surface)] border-2 border-emerald-500/30 hover:border-emerald-500/60 shadow-md space-y-4 transition-all flex flex-col justify-between"
+                          className="p-5 border space-y-4 flex flex-col justify-between"
+                          style={{
+                            backgroundColor: 'var(--portal-surface)',
+                            borderColor: 'var(--portal-border)',
+                            borderRadius: 'var(--portal-radius-md)',
+                          }}
                         >
-                          <div className="space-y-3">
+                          <div className="space-y-2.5">
                             <div className="flex items-center justify-between">
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>VERIFIED & RELEASED (🔓)</span>
-                              </span>
-                              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                              <StatusText label="Released" tone="active" />
+                              <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                                 Issued: {cert.issuedDate}
                               </span>
                             </div>
 
                             <div>
-                              <h4 className="font-display font-black text-base text-[var(--text-heading)] mb-1">
-                                {cert.documentTitle || cert.type.replace('_', ' ').toUpperCase()}
+                              <h4 className="font-semibold text-base mb-1" style={{ color: 'var(--portal-text)' }}>
+                                {cert.documentTitle || cert.type.replace('_', ' ')}
                               </h4>
-                              <p className="text-xs text-[var(--text-body)]">
-                                Role: <strong className="text-[var(--text-heading)]">{cert.roleTitle}</strong> · {cert.durationText || 'Verified Period'}
+                              <p className="text-xs" style={{ color: 'var(--portal-text-secondary)' }}>
+                                Role: {cert.roleTitle} · {cert.durationText || 'Verified Period'}
                               </p>
-                              <div className="text-[10px] text-[var(--text-muted)] font-mono mt-1">
-                                Member ID: {cert.memberDghId || currentUser.memberId || 'DGH2600001'}
+                              <div className="mt-1">
+                                <IdCell value={cert.memberDghId || currentUser.memberId || 'DGH2600001'} />
                               </div>
                             </div>
                           </div>
 
-                          <div className="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                          <div className="pt-3 border-t" style={{ borderColor: 'var(--portal-border)' }}>
                             {cert.driveUrl ? (
                               <a
                                 href={cert.driveUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 download={cert.documentTitle ? `${cert.documentTitle.replace(/\s+/g, '_')}.pdf` : 'DigiHust_Credential.pdf'}
-                                className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+                                className="w-full inline-flex items-center justify-center px-4 py-2 text-xs font-medium cursor-pointer"
+                                style={{
+                                  borderRadius: 'var(--portal-radius-sm)',
+                                  backgroundColor: 'var(--portal-accent)',
+                                  color: 'var(--portal-accent-contrast)',
+                                }}
                               >
-                                <Download className="w-4 h-4" />
-                                <span>Download / Open PDF</span>
-                                <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+                                Download PDF
                               </a>
                             ) : (
                               <Link
                                 to="/portal/certificates"
-                                className="w-full text-center px-4 py-2.5 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold shadow-md"
+                                className="w-full inline-flex items-center justify-center px-4 py-2 text-xs font-medium"
+                                style={{
+                                  borderRadius: 'var(--portal-radius-sm)',
+                                  backgroundColor: 'var(--portal-accent)',
+                                  color: 'var(--portal-accent-contrast)',
+                                }}
                               >
                                 View in Vault
                               </Link>
@@ -639,33 +681,33 @@ export const PortalDashboard: React.FC = () => {
                       ))}
                     </div>
 
-                    {/* Locked / Under Review Documents */}
                     {myLockedCerts.length > 0 && (
                       <div className="space-y-3 pt-2">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-                          <Lock className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Documents Currently Under Management Review</span>
+                        <h4 className="text-xs font-medium" style={{ color: 'var(--portal-text-muted)' }}>
+                          Documents Under Management Review
                         </h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {myLockedCerts.map((cert) => (
                             <div
                               key={cert.id}
-                              className="p-5 rounded-2xl bg-[var(--bg-page)] border-2 border-amber-500/30 opacity-80 space-y-3"
+                              className="p-4 border space-y-2"
+                              style={{
+                                backgroundColor: 'var(--portal-surface)',
+                                borderColor: 'var(--portal-border)',
+                                borderRadius: 'var(--portal-radius-md)',
+                              }}
                             >
                               <div className="flex items-center justify-between">
-                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
-                                  <Lock className="w-3.5 h-3.5" />
-                                  <span>LOCKED / UNDER REVIEW</span>
-                                </span>
-                                <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                                  Pending Executive Release
+                                <StatusText label="Locked" tone="locked" />
+                                <span className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
+                                  Pending Sign-Off
                                 </span>
                               </div>
-                              <h5 className="font-bold text-sm text-[var(--text-heading)]">
+                              <h5 className="font-semibold text-sm" style={{ color: 'var(--portal-text)' }}>
                                 {cert.documentTitle || 'Credential Document'}
                               </h5>
-                              <p className="text-xs text-[var(--text-muted)]">
-                                This document is prepared and will unlock automatically once Executive Management completes final sign-off.
+                              <p className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>
+                                This document will unlock automatically once Executive Management completes final sign-off.
                               </p>
                             </div>
                           ))}
@@ -680,71 +722,104 @@ export const PortalDashboard: React.FC = () => {
             {/* Panel 4: Squad & Leadership Channel */}
             {staffTab === 'my_squad' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                
-                {/* Squad Info */}
-                <div className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-3 rounded-2xl bg-[var(--brand-teal-subtle)] text-[var(--brand-teal)] border border-[var(--border-subtle)]">
-                      <Shield className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <h4 className="font-display font-extrabold text-lg text-[var(--text-heading)]">
-                        {mySquad ? mySquad.name : 'General Squad'}
-                      </h4>
-                      <p className="text-xs text-[var(--text-muted)]">Your Assigned Operational Domain</p>
-                    </div>
+                <div
+                  className="p-6 border space-y-4"
+                  style={{
+                    backgroundColor: 'var(--portal-surface)',
+                    borderColor: 'var(--portal-border)',
+                    borderRadius: 'var(--portal-radius-md)',
+                  }}
+                >
+                  <div>
+                    <h4 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                      {mySquad ? mySquad.name : 'General Squad'}
+                    </h4>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--portal-text-muted)' }}>
+                      Your Assigned Operational Domain
+                    </p>
                   </div>
 
-                  <p className="text-xs text-[var(--text-body)] leading-relaxed">
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--portal-text-secondary)' }}>
                     {mySquad?.description || 'Collaborate with fellow domain specialists on client deliveries, code architecture, and QA verification.'}
                   </p>
 
-                  <div className="p-4 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] space-y-2 text-xs">
-                    <div className="font-bold text-[var(--text-heading)]">Domain Deliverables:</div>
+                  <div
+                    className="p-4 border space-y-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--portal-bg)',
+                      borderColor: 'var(--portal-border)',
+                      borderRadius: 'var(--portal-radius-sm)',
+                    }}
+                  >
+                    <div className="font-medium" style={{ color: 'var(--portal-text)' }}>Domain Deliverables:</div>
                     <div className="flex flex-wrap gap-1.5">
                       {(mySquad?.specialties || ['Execution', 'Client Deliverables', 'Sprint QA']).map((s) => (
-                        <span key={s} className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold">
-                          {s}
-                        </span>
+                        <Tag key={s}>{s}</Tag>
                       ))}
                     </div>
                   </div>
                 </div>
 
-                {/* Squad Leadership Card */}
-                <div className="p-6 sm:p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-5">
-                  <h4 className="font-display font-bold text-base text-[var(--text-heading)] flex items-center gap-2">
-                    <UserCheck className="w-4 h-4 text-[var(--brand-teal)]" />
-                    <span>Squad Leadership & Support</span>
+                <div
+                  className="p-6 border space-y-4"
+                  style={{
+                    backgroundColor: 'var(--portal-surface)',
+                    borderColor: 'var(--portal-border)',
+                    borderRadius: 'var(--portal-radius-md)',
+                  }}
+                >
+                  <h4 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                    Squad Leadership & Support
                   </h4>
 
                   {myLeader ? (
-                    <div className="p-4 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] flex items-center space-x-3.5">
+                    <div
+                      className="p-4 border flex items-center space-x-3"
+                      style={{
+                        backgroundColor: 'var(--portal-bg)',
+                        borderColor: 'var(--portal-border)',
+                        borderRadius: 'var(--portal-radius-sm)',
+                      }}
+                    >
                       <img
                         src={myLeader.avatarUrl}
                         alt={myLeader.name}
-                        className="w-11 h-11 rounded-full object-cover border border-[var(--border-subtle)]"
+                        className="w-10 h-10 rounded-full object-cover border"
+                        style={{ borderColor: 'var(--portal-border)' }}
                       />
                       <div>
-                        <div className="font-bold text-sm text-[var(--text-heading)]">{myLeader.name}</div>
-                        <div className="text-[11px] text-[var(--text-muted)]">{myLeader.title || 'Squad Group Leader'}</div>
-                        <span className="text-[9px] font-black uppercase text-[var(--brand-teal)]">Squad Leader</span>
+                        <div className="font-medium text-sm" style={{ color: 'var(--portal-text)' }}>{myLeader.name}</div>
+                        <div className="text-xs" style={{ color: 'var(--portal-text-muted)' }}>{myLeader.title || 'Squad Group Leader'}</div>
                       </div>
                     </div>
                   ) : (
-                    <div className="p-4 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+                    <div
+                      className="p-4 border text-xs"
+                      style={{
+                        backgroundColor: 'var(--portal-bg)',
+                        borderColor: 'var(--portal-border)',
+                        borderRadius: 'var(--portal-radius-sm)',
+                        color: 'var(--portal-text-muted)',
+                      }}
+                    >
                       Your squad is currently managed directly by Executive Management.
                     </div>
                   )}
 
-                  <div className="p-4 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] space-y-2">
-                    <div className="text-xs font-bold text-[var(--text-heading)]">Need Help or Have Questions?</div>
-                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  <div
+                    className="p-4 border space-y-1.5"
+                    style={{
+                      backgroundColor: 'var(--portal-bg)',
+                      borderColor: 'var(--portal-border)',
+                      borderRadius: 'var(--portal-radius-sm)',
+                    }}
+                  >
+                    <div className="text-xs font-medium" style={{ color: 'var(--portal-text)' }}>Need Help or Have Questions?</div>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--portal-text-muted)' }}>
                       Reach out directly to your squad leader or message executive management for task reassignments or technical blockers.
                     </p>
                   </div>
                 </div>
-
               </div>
             )}
 
@@ -752,37 +827,36 @@ export const PortalDashboard: React.FC = () => {
             {staffTab === 'broadcasts' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display font-bold text-base text-[var(--text-heading)] flex items-center gap-2">
-                    <Bell className="w-4 h-4 text-[var(--brand-teal)]" />
-                    <span>Company Notices & Squad Broadcasts</span>
+                  <h3 className="font-semibold text-base" style={{ color: 'var(--portal-text)' }}>
+                    Company Notices & Squad Broadcasts
                   </h3>
-                  <Link to="/portal/announcements" className="text-xs font-bold text-[var(--brand-teal)] hover:underline">
-                    View All Broadcasts →
+                  <Link to="/portal/announcements" className="text-xs font-medium hover:underline" style={{ color: 'var(--portal-accent)' }}>
+                    View All Broadcasts
                   </Link>
                 </div>
 
                 <div className="space-y-3">
                   {announcements.length === 0 ? (
-                    <div className="p-10 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-                      <Bell className="w-8 h-8 text-[var(--text-muted)] mx-auto mb-2 opacity-50" />
-                      <p className="text-xs text-[var(--text-muted)]">No active announcements posted.</p>
-                    </div>
+                    <EmptyState title="No active announcements posted." />
                   ) : (
                     announcements.map((ann) => (
                       <div
                         key={ann.id}
-                        className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2 shadow-sm"
+                        className="p-4 border space-y-1.5"
+                        style={{
+                          backgroundColor: 'var(--portal-surface)',
+                          borderColor: 'var(--portal-border)',
+                          borderRadius: 'var(--portal-radius-md)',
+                        }}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-[var(--brand-teal)] bg-[var(--brand-teal-subtle)] px-2.5 py-0.5 rounded-full border border-[var(--border-subtle)]">
-                            {(ann.scope || 'global').toUpperCase()}
-                          </span>
-                          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                          <Tag>{ann.scope === 'group' ? 'Squad' : 'Global'}</Tag>
+                          <span className="text-xs font-mono" style={{ color: 'var(--portal-text-muted)' }}>
                             {ann.postedAt ? new Date(ann.postedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recent'}
                           </span>
                         </div>
-                        <h4 className="font-bold text-sm text-[var(--text-heading)]">{ann.title}</h4>
-                        <p className="text-xs text-[var(--text-body)] leading-relaxed">
+                        <h4 className="font-semibold text-sm" style={{ color: 'var(--portal-text)' }}>{ann.title}</h4>
+                        <p className="text-xs leading-relaxed" style={{ color: 'var(--portal-text-secondary)' }}>
                           {ann.content || ann.body || ''}
                         </p>
                       </div>
@@ -791,7 +865,6 @@ export const PortalDashboard: React.FC = () => {
                 </div>
               </div>
             )}
-
           </div>
         </>
       )}
