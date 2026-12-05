@@ -28,8 +28,14 @@ CREATE INDEX IF NOT EXISTS idx_announcements_created_at ON public.announcements 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON public.audit_logs ("timestamp" DESC);
 
 -- 3. newsletter_subscribers: ORDER BY created_at DESC (fetchNewsletterSubscribers)
-CREATE INDEX IF NOT EXISTS idx_newsletter_subscribers_created_at
-  ON public.newsletter_subscribers (created_at DESC);
+-- Guarded because newsletter_subscribers is not in the production baseline yet.
+DO $$
+BEGIN
+  IF to_regclass('public.newsletter_subscribers') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS idx_newsletter_subscribers_created_at
+      ON public.newsletter_subscribers (created_at DESC);
+  END IF;
+END $$;
 
 -- 4. leads: WHERE budget_range = 'Newsletter' ORDER BY created_at DESC
 CREATE INDEX IF NOT EXISTS idx_leads_budget_range_created_at
