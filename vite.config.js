@@ -5,6 +5,7 @@ import { checkEmailAddress } from './server/emailVerifier.js';
 import { sendWhatsAppNotification, buildSafeLead } from './server/whatsappNotifier.js';
 import { sendNotificationEmail, buildSafeEmailRequest } from './server/emailNotifier.js';
 import { requireUser } from './api/_lib/auth.js';
+import { handleAdminCreateMember } from './api/admin-create-member.js';
 
 // Dev-only CORS: allow localhost / loopback origins only (any port).
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
@@ -147,6 +148,48 @@ function serverApiPlugin() {
             } catch (err) {
               console.error('[Vite Dev Server] Email API error:', err?.message);
               res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
+            }
+          });
+        } else if (req.url && req.url.startsWith('/api/admin-create-member')) {
+          setLocalCors(req, res);
+          if (rejectForeignOrigin(req, res)) return;
+
+          const chunks = [];
+          req.on('data', (c) => chunks.push(c));
+          req.on('end', async () => {
+            try {
+              const raw = Buffer.concat(chunks).toString('utf8');
+              let parsed = {};
+              if (raw) {
+                try {
+                  parsed = JSON.parse(raw);
+                } catch {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: false, error: 'Invalid JSON request body.' }));
+                  return;
+                }
+              }
+              const vReq = { method: req.method, headers: req.headers, body: parsed, query: {}, socket: req.socket };
+              const vRes = {
+                setHeader: (k, v) => res.setHeader(k, v),
+                status: (code) => {
+                  res.statusCode = code;
+                  return {
+                    json: (obj) => {
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify(obj));
+                    },
+                    end: () => res.end(),
+                  };
+                },
+              };
+              await handleAdminCreateMember(vReq, vRes);
+            } catch (err) {
+              console.error('[Vite Dev Server] Admin create member error:', err?.message);
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
             }
           });

@@ -64,10 +64,10 @@ export const ResetPasswordPage: React.FC = () => {
     const initRecoverySession = async () => {
       const tokenHash = searchParams.get('token_hash');
       const recoveryType = searchParams.get('type');
-      if (tokenHash && recoveryType === 'recovery') {
+      if (tokenHash && (recoveryType === 'recovery' || recoveryType === 'invite')) {
         const { data, error } = await sb.auth.verifyOtp({
           token_hash: tokenHash,
-          type: 'recovery',
+          type: recoveryType,
         });
         if (!cancelled) {
           setSessionActive(!error && Boolean(data.session));

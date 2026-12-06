@@ -31,8 +31,8 @@ export const ApplicantWorkflowQueue: React.FC = () => {
     return a.status === filterTab;
   });
 
-  const handleApprove = (id: string, preferredGroupId: GroupId, role: UserRole = 'freelancer') => {
-    approveApplicant(id, role, preferredGroupId);
+  const handleApprove = async (id: string, preferredGroupId: GroupId, role: UserRole = 'freelancer') => {
+    await approveApplicant(id, role, preferredGroupId);
   };
 
   const handleRejectSubmit = (e: React.FormEvent) => {

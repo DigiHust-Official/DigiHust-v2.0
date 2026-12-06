@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, UserPlus, Shield, Mail, User as UserIcon, Phone, Briefcase, DollarSign } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { GroupId, UserRole, UserStatus } from '../../../types';
+import { validateMemberEmail } from '../../../lib/memberEmail';
 
 interface QuickInviteModalProps {
   isOpen: boolean;
@@ -25,11 +26,26 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
   const [mgmtSplit, setMgmtSplit] = useState(15);
   const [ldrSplit, setLdrSplit] = useState(25);
   const [flSplit, setFlSplit] = useState(60);
+  const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !title.trim()) {
-      showToast('Please fill out all required fields (Name, Email, Job Title).', 'warning');
+    if (isSubmitting) return;
+    setFormError('');
+
+    if (!name.trim() || !title.trim()) {
+      const msg = 'Please fill out all required fields (Name, Work Email, Job Title).';
+      setFormError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
+
+    const emailCheck = validateMemberEmail(email);
+    if (!emailCheck.valid) {
+      const msg = emailCheck.error || 'Please enter a valid work email address.';
+      setFormError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
@@ -40,24 +56,41 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
 
     const mappedTier = (role === 'management' ? 'manager' : (role === 'group_leader' ? 'group_leader' : (role === 'intern' ? 'intern' : 'member')));
 
-    quickInviteUser({
-      name,
-      email,
-      phone,
-      title,
-      role,
-      roleTier: mappedTier,
-      groupId,
-      specialties: specialties.length > 0 ? specialties : ['Full-Stack Engineering'],
-      hourlyRate,
-      status,
-      avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=1F7A8C&color=fff`,
-      splitOverride: hasSplitOverride
-        ? { managementPct: mgmtSplit, leaderPct: ldrSplit, freelancerPct: flSplit }
-        : undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      const res = await quickInviteUser({
+        name: name.trim(),
+        email: emailCheck.email,
+        phone,
+        title: title.trim(),
+        role,
+        roleTier: mappedTier,
+        groupId,
+        specialties: specialties.length > 0 ? specialties : ['Full-Stack Engineering'],
+        hourlyRate,
+        status,
+        avatarUrl: `https://ui-avatars.com/api/?name=${encodeURIComponent(name.trim())}&background=1F7A8C&color=fff`,
+        splitOverride: hasSplitOverride
+          ? { managementPct: mgmtSplit, leaderPct: ldrSplit, freelancerPct: flSplit }
+          : undefined,
+      });
 
-    onClose();
+      if (!res.success) {
+        const err = res.error || 'Failed to invite member.';
+        setFormError(err);
+        showToast(err, 'error', 'Invite Failed');
+        return;
+      }
+
+      setName('');
+      setEmail('');
+      setPhone('');
+      setTitle('');
+      setSpecialtiesStr('');
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -96,6 +129,11 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
 
           {/* Form Body */}
           <form onSubmit={handleSubmit} className="p-6 space-y-5">
+            {formError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-semibold">
+                {formError}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-[var(--text-body)] uppercase tracking-wider mb-1.5">
@@ -241,9 +279,10 @@ export const QuickInviteModal: React.FC<QuickInviteModalProps> = ({ isOpen, onCl
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg shadow-md transition-all"
+                disabled={isSubmitting}
+                className="px-6 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg shadow-md transition-all disabled:opacity-50"
               >
-                Add to Roster
+                {isSubmitting ? 'Sending Invite...' : 'Send Invite & Add to Roster'}
               </button>
             </div>
           </form>

@@ -18,6 +18,8 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
 import { isPreviewReadOnlySession } from '../lib/previewAccounts';
 import { validatePassword, GENERIC_RESET_MESSAGE, requestSupabasePasswordReset } from '../lib/passwordPolicy';
+import { validateMemberEmail } from '../lib/memberEmail';
+import { createInvitedMember, bulkCreateInvitedMembers, BulkCreateMemberRowResult } from '../lib/adminMemberService';
 import { createDebouncedStorageWriter } from '../lib/debouncedStorage';
 import { PUBLIC_LEAD_ASSIGNED_TO, SESSION_INACTIVITY_TIMEOUT_MS } from '../config/siteConfig';
 import { clearSensitiveBrowserStorage, scrubLegacySensitiveStorage } from '../lib/sessionStorageCleanup';
@@ -64,11 +66,10 @@ interface AppContextType {
 
   // Master CEO User & Security Governance Actions
   createUserAccount: (
-    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>,
-    initialPlainPassword?: string
-  ) => { success: boolean; newUser?: User; error?: string };
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ) => Promise<{ success: boolean; newUser?: User; error?: string }>;
   deleteUserAccount: (targetUserId: string, reason?: string) => { success: boolean; error?: string };
-  resetUserPasswordByCeo: (targetUserId: string, newPlainPassword: string) => { success: boolean; error?: string };
+  resetUserPasswordByCeo: (targetUserId: string) => Promise<{ success: boolean; error?: string }>;
   toggleUserAccountStatus: (targetUserId: string, reason: string) => { success: boolean; error?: string };
   updateUserRoleWithAuth: (targetUserId: string, newRoleTier: UserRoleTier, reason: string) => { success: boolean; error?: string };
   updateUserSquadWithAuth: (targetUserId: string, newGroupId?: GroupId) => { success: boolean; error?: string };
@@ -135,8 +136,16 @@ interface AppContextType {
   setUserSplitOverride: (userId: string, splitOverride?: SplitOverride) => void;
   reassignUserSquad: (userId: string, newGroupId?: GroupId) => void;
   changeUserRole: (userId: string, newRole: UserRole) => void;
-  quickInviteUser: (userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>) => User;
-  bulkImportMembers: (importedRows: Partial<User>[]) => { count: number; newUsers: User[] };
+  quickInviteUser: (
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ) => Promise<{ success: boolean; newUser?: User; error?: string }>;
+  bulkImportMembers: (importedRows: Partial<User>[]) => Promise<{
+    count: number;
+    skippedCount: number;
+    newUsers: User[];
+    results: BulkCreateMemberRowResult[];
+    error?: string;
+  }>;
   sendBatchCredentials: () => { count: number; memberNames: string[] };
 
   updateSiteContent: (section: keyof SiteContent | Partial<SiteContent>, data?: any) => void;
@@ -147,7 +156,7 @@ interface AppContextType {
 
   // Applicant Workflow Actions
   submitApplication: (applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>) => void;
-  approveApplicant: (applicantId: string, role?: UserRole, targetGroupId?: GroupId) => void;
+  approveApplicant: (applicantId: string, role?: UserRole, targetGroupId?: GroupId) => Promise<{ success: boolean; error?: string }>;
   rejectApplicant: (applicantId: string, reason?: string) => void;
   requestMoreInfoApplicant: (applicantId: string, followUpNotes?: string) => void;
 
@@ -791,59 +800,49 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // ── CEO MASTER USER & SECURITY GOVERNANCE ─────────────────────────────────
 
-  const createUserAccount = (
-    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>,
-    _initialPlainPassword?: string
-  ): { success: boolean; newUser?: User; error?: string } => {
+  const createUserAccount = async (
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ): Promise<{ success: boolean; newUser?: User; error?: string }> => {
     if (!currentUser || (!PERMISSIONS.canCreateUserAccount(currentTier) && currentUser.role !== 'management')) {
       return { success: false, error: 'Access Denied: Only CEO Master or Management authority can create user accounts.' };
     }
+    if (isPreviewMode) {
+      return { success: false, error: 'Disabled in UI Preview Mode (read-only backend).' };
+    }
 
-    const { memberId } = getNextMemberId(userData.joinYear, users);
+    const emailCheck = validateMemberEmail(userData.email || '');
+    if (!emailCheck.valid) {
+      return { success: false, error: emailCheck.error };
+    }
 
-    const newUser: User = {
-      ...userData,
-      id: `usr-${Date.now()}`,
-      memberId,
-      completedProjectsCount: 0,
-      totalEarnings: 0,
-      rating: 5.0,
-      credentialsSentAt: null,
-      forcePasswordChange: true,
-      statusHistory: [
-        {
-          timestamp: new Date().toISOString(),
-          from: 'pending_onboarding',
-          to: userData.status,
-          reason: 'Created by Management',
-          changedBy: currentUser.name
-        }
-      ],
-      notes: [],
-      documents: []
-    };
+    const res = await createInvitedMember({
+      name: userData.name,
+      email: emailCheck.email,
+      role: userData.role,
+      roleTier: userData.roleTier,
+      groupId: userData.groupId,
+      title: userData.title,
+      phone: userData.phone,
+      bio: userData.bio,
+      specialties: userData.specialties,
+      avatarUrl: userData.avatarUrl,
+      status: userData.status,
+      joinYear: userData.joinYear,
+    });
 
-    setUsers(prev => [newUser, ...prev]);
-    realtimeSync.broadcast('USERS_UPDATED', [newUser, ...users]);
-    dbService.upsertUser(newUser);
+    if (!res.success || !res.user) {
+      return { success: false, error: res.error || 'Failed to invite member.' };
+    }
 
-    // Record Security Audit Log
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
-      actorRole: currentTier,
-      action: 'ACCOUNT_CREATED',
-      targetId: newUser.id,
-      targetName: newUser.name,
-      details: `Created new ${newUser.roleTier} account for ${newUser.name} with Member ID ${newUser.memberId}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    const createdUser = res.user;
+    setUsers(prev => {
+      const nextUsers = [createdUser, ...prev];
+      realtimeSync.broadcast('USERS_UPDATED', nextUsers);
+      return nextUsers;
+    });
 
-    showToast(`Created account for ${newUser.name} (${newUser.memberId}).`, 'success', 'Account Created');
-    return { success: true, newUser };
+    showToast(`Invitation sent to ${createdUser.email} (${createdUser.memberId}).`, 'success', 'Member Invited');
+    return { success: true, newUser: createdUser };
   };
 
   const deleteUserAccount = (targetUserId: string, reason: string = 'Account removed by Management'): { success: boolean; error?: string } => {
@@ -893,7 +892,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true };
   };
 
-  const resetUserPasswordByCeo = (targetUserId: string, _newPlainPassword: string): { success: boolean; error?: string } => {
+  const resetUserPasswordByCeo = async (targetUserId: string): Promise<{ success: boolean; error?: string }> => {
     if (!currentUser || !PERMISSIONS.canResetAnyPassword(currentTier)) {
       return { success: false, error: 'Access Denied: Only CEO Master authority can reset user credentials.' };
     }
@@ -901,9 +900,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const targetUser = users.find(u => u.id === targetUserId);
     if (!targetUser) return { success: false, error: 'User not found.' };
 
-    const updatedUser = { ...targetUser, forcePasswordChange: true };
-    setUsers(prev => prev.map(u => u.id === targetUserId ? updatedUser : u));
-    dbService.upsertUser(updatedUser);
+    const emailCheck = validateMemberEmail(targetUser.email || '');
+    if (!emailCheck.valid) {
+      return { success: false, error: 'Member does not have a valid email address for password recovery.' };
+    }
+
+    const resetRes = await requestPasswordReset(emailCheck.email);
+    if (!resetRes.success) {
+      return { success: false, error: resetRes.message };
+    }
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -914,7 +919,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       action: 'PASSWORD_RESET',
       targetId: targetUser.id,
       targetName: targetUser.name,
-      details: `CEO reset password for ${targetUser.name} (${targetUser.memberId}).`
+      details: `CEO dispatched Supabase password recovery email for ${targetUser.name} (${targetUser.memberId}).`
     };
     setAuditLogs(prev => [auditEntry, ...prev]);
     dbService.insertAuditLog(auditEntry);
@@ -1733,20 +1738,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     userId: string,
     updates: Partial<User>
   ): Promise<{ success: boolean; error?: string }> => {
+    let normalizedUpdates = updates;
+    if (updates.email !== undefined) {
+      const emailCheck = validateMemberEmail(updates.email);
+      if (!emailCheck.valid) {
+        return { success: false, error: emailCheck.error || 'Please enter a valid email address.' };
+      }
+      normalizedUpdates = { ...updates, email: emailCheck.email };
+    }
+
     // Build the saved row outside the state updater (updaters must stay side-effect free)
     const base = users.find(u => u.id === userId) || (currentUser?.id === userId ? currentUser : undefined);
 
-    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...updates } : u)));
-    realtimeSync.broadcast('USERS_UPDATED', users.map(u => (u.id === userId ? { ...u, ...updates } : u)));
+    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...normalizedUpdates } : u)));
+    realtimeSync.broadcast('USERS_UPDATED', users.map(u => (u.id === userId ? { ...u, ...normalizedUpdates } : u)));
 
     if (currentUser && currentUser.id === userId) {
-      setCurrentUser(prev => (prev ? { ...prev, ...updates } : null));
+      setCurrentUser(prev => (prev ? { ...prev, ...normalizedUpdates } : null));
     }
 
-    realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates });
+    realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates: normalizedUpdates });
 
     if (!base) return { success: false, error: 'User not found.' };
-    return dbService.upsertUser({ ...base, ...updates });
+    return dbService.upsertUser({ ...base, ...normalizedUpdates });
   };
 
   // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
@@ -1855,97 +1869,77 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true };
   };
 
-  const quickInviteUser = (userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>): User => {
-    const { memberId } = getNextMemberId(userData.joinYear, users);
-    const roleTier: UserRoleTier = userData.roleTier || (userData.role === 'management' ? 'manager' : (userData.role === 'group_leader' ? 'group_leader' : (userData.role === 'intern' ? 'intern' : 'member')));
-    const finalStatus: UserStatus = userData.status || 'active';
-
-    const newUser: User = {
-      ...userData,
-      id: `usr-${Date.now()}`,
-      memberId,
-      roleTier,
-      status: finalStatus,
-      completedProjectsCount: 0,
-      totalEarnings: 0,
-      rating: 5.0,
-      credentialsSentAt: null,
-      forcePasswordChange: true,
-      statusHistory: [
-        {
-          timestamp: new Date().toISOString(),
-          from: 'pending_onboarding',
-          to: finalStatus,
-          reason: 'Direct Invitation Added',
-          changedBy: currentUser?.name || 'Management'
-        }
-      ],
-      notes: [],
-      documents: []
-    };
-
-    setUsers(prev => [newUser, ...prev]);
-    realtimeSync.broadcast('USERS_UPDATED', [newUser, ...users]);
-    dbService.upsertUser(newUser);
-
-    // Record Security Audit Log
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      actorId: currentUser?.id || 'usr-ceo-1',
-      actorName: currentUser?.name || 'Management',
-      actorRole: currentTier,
-      action: 'ACCOUNT_CREATED',
-      targetId: newUser.id,
-      targetName: newUser.name,
-      details: `Invited new ${newUser.roleTier} ${newUser.name} with Member ID ${newUser.memberId}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
-
-    showToast(`Talent account for ${newUser.name} (${newUser.memberId}) created & synced to cloud.`, 'success', 'Member Added');
-    return newUser;
+  const quickInviteUser = async (
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ): Promise<{ success: boolean; newUser?: User; error?: string }> => {
+    return createUserAccount(userData);
   };
 
-  const bulkImportMembers = (importedRows: Partial<User>[]): { count: number; newUsers: User[] } => {
-    const createdUsers: User[] = [];
-
-    importedRows.forEach((row) => {
-      const { memberId } = getNextMemberId(row.joinYear, [...users, ...createdUsers]);
-      const roleTier: UserRoleTier = row.roleTier || (row.role === 'management' ? 'manager' : row.role === 'group_leader' ? 'group_leader' : 'member');
-      const newUser: User = {
-        id: `usr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-        memberId,
-        name: row.name || 'Specialist',
-        email: row.email || `specialist-${Date.now()}@digihust.com`,
-        phone: row.phone || '',
-        avatarUrl: row.avatarUrl || '',
-        role: row.role || 'freelancer',
-        roleTier,
-        groupId: row.groupId || 'tech',
-        title: row.title || 'Domain Specialist',
-        specialties: row.specialties || ['Digital Delivery'],
-        hourlyRate: row.hourlyRate || 25,
-        completedProjectsCount: 0,
-        totalEarnings: 0,
-        rating: 5.0,
-        status: 'active',
-        joinedAt: new Date().toISOString().split('T')[0],
-        joinYear: row.joinYear || new Date().getFullYear(),
-        credentialsSentAt: null,
-        forcePasswordChange: true,
-        statusHistory: [],
-        notes: [],
-        documents: []
+  const bulkImportMembers = async (importedRows: Partial<User>[]): Promise<{
+    count: number;
+    skippedCount: number;
+    newUsers: User[];
+    results: BulkCreateMemberRowResult[];
+    error?: string;
+  }> => {
+    if (!currentUser || (!PERMISSIONS.canCreateUserAccount(currentTier) && currentUser.role !== 'management')) {
+      return {
+        count: 0,
+        skippedCount: importedRows.length,
+        newUsers: [],
+        results: [],
+        error: 'Access Denied: Only CEO Master or Management authority can import members.',
       };
-      createdUsers.push(newUser);
-    });
+    }
+    if (isPreviewMode) {
+      return {
+        count: 0,
+        skippedCount: importedRows.length,
+        newUsers: [],
+        results: [],
+        error: 'Disabled in UI Preview Mode (read-only backend).',
+      };
+    }
 
-    setUsers(prev => [...createdUsers, ...prev]);
-    realtimeSync.broadcast('USERS_UPDATED', [...createdUsers, ...users]);
-    // PERF-003: one request for the whole import
-    dbService.upsertUsers(createdUsers);
-    return { count: createdUsers.length, newUsers: createdUsers };
+    const payload = importedRows.map((row) => ({
+      name: row.name || '',
+      email: row.email || '',
+      role: row.role,
+      roleTier: row.roleTier,
+      groupId: row.groupId || 'tech',
+      title: row.title || 'Domain Specialist',
+      phone: row.phone || '',
+      avatarUrl: row.avatarUrl || '',
+      specialties: row.specialties || ['Digital Delivery'],
+      joinYear: row.joinYear || new Date().getFullYear(),
+      status: row.status || 'active',
+    }));
+
+    const res = await bulkCreateInvitedMembers(payload);
+    if (!res.success) {
+      return {
+        count: 0,
+        skippedCount: importedRows.length,
+        newUsers: [],
+        results: res.results,
+        error: res.error || 'Bulk import failed.',
+      };
+    }
+
+    if (res.created.length > 0) {
+      setUsers(prev => {
+        const nextUsers = [...res.created, ...prev];
+        realtimeSync.broadcast('USERS_UPDATED', nextUsers);
+        return nextUsers;
+      });
+    }
+
+    return {
+      count: res.createdCount,
+      skippedCount: res.skippedCount,
+      newUsers: res.created,
+      results: res.results,
+    };
   };
 
   const sendBatchCredentials = (): { count: number; memberNames: string[] } => {
@@ -2156,18 +2150,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dbService.upsertApplicant(newApplicant); // persist to cloud
   };
 
-  const approveApplicant = (applicantId: string, role: UserRole = 'freelancer', targetGroupId?: GroupId) => {
+  const approveApplicant = async (
+    applicantId: string,
+    role: UserRole = 'freelancer',
+    targetGroupId?: GroupId
+  ): Promise<{ success: boolean; error?: string }> => {
     const applicant = applicants.find(a => a.id === applicantId);
-    if (!applicant) return;
+    if (!applicant) return { success: false, error: 'Applicant not found.' };
 
-    const { memberId } = getNextMemberId();
-    const roleTier: UserRoleTier = role === 'management' ? 'manager' : role === 'group_leader' ? 'group_leader' : 'member';
+    const emailCheck = validateMemberEmail(applicant.email || '');
+    if (!emailCheck.valid) {
+      const msg = emailCheck.error || 'Applicant must have a valid email before approval.';
+      showToast(msg, 'error', 'Invalid Applicant Email');
+      return { success: false, error: msg };
+    }
 
-    const newUser: User = {
-      id: `usr-${Date.now()}`,
-      memberId,
+    const roleTier: UserRoleTier = role === 'management' ? 'manager' : role === 'group_leader' ? 'group_leader' : role === 'intern' ? 'intern' : 'member';
+    const inviteRes = await createUserAccount({
       name: applicant.name,
-      email: applicant.email,
+      email: emailCheck.email,
       phone: applicant.phone,
       avatarUrl: '',
       role,
@@ -2176,21 +2177,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       title: applicant.specialties[0] ? `${applicant.specialties[0]} Specialist` : 'Domain Specialist',
       specialties: applicant.specialties,
       bio: applicant.bio,
-      completedProjectsCount: 0,
-      totalEarnings: 0,
-      rating: 5.0,
       digiskillBatch: applicant.digiskillId,
       status: 'active',
+      joinYear: new Date().getFullYear(),
       joinedAt: new Date().toISOString().split('T')[0],
       credentialsSentAt: null,
       forcePasswordChange: true
-    };
+    });
 
-    setUsers(prev => [newUser, ...prev]);
-    dbService.upsertUser(newUser);
+    if (!inviteRes.success) {
+      showToast(inviteRes.error || 'Failed to invite applicant.', 'error', 'Approval Failed');
+      return { success: false, error: inviteRes.error };
+    }
+
     const updated = { ...applicant, status: 'approved' as const };
     setApplicants(prev => prev.map(a => a.id === applicantId ? updated : a));
     dbService.updateApplicantStatus(applicantId, 'approved'); // persist to cloud
+    return { success: true };
   };
 
   const rejectApplicant = (applicantId: string, reason?: string) => {
