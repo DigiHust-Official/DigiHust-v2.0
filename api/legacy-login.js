@@ -1,13 +1,19 @@
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import { applyCors } from './_lib/auth.js';
 
-// ── In-memory Rate Limiting (per serverless instance) ─────────────────────────
+// ── In-memory Rate Limiting (per serverless instance; OPS-003: no shared store yet) ──
 const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
 const MAX_ATTEMPTS_PER_MIN = 5;
 
 function isRateLimited(key) {
   const now = Date.now();
+  if (rateLimitMap.size > 1000) {
+    for (const [k, v] of rateLimitMap) {
+      if (now > v.resetAt) rateLimitMap.delete(k);
+    }
+  }
   const entry = rateLimitMap.get(key) || { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
   if (now > entry.resetAt) {
     entry.count = 0;
@@ -18,73 +24,35 @@ function isRateLimited(key) {
   return entry.count > MAX_ATTEMPTS_PER_MIN;
 }
 
-// ── Password Policy Checker ──────────────────────────────────────────────────
-const COMMON_BLOCKLIST = new Set([
-  'password', 'password123', 'admin', 'admin123', 'digihust', 'digihust123',
-  '123456', '12345678', '123456789', 'qwerty', 'welcome', 'letmein'
-]);
-const KNOWN_DEFAULT_PASSWORD = 'DigiHust@2026';
+// Strict identifier formats (SEC-007: reject filter metacharacters before DB queries)
+const EMAIL_RE = /^[a-z0-9._+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+const MEMBER_ID_RE = /^DGH\d{7,10}$/i;
 
-function validatePasswordPolicy(password) {
-  if (!password || typeof password !== 'string') return false;
-  if (password.length < 12) return false;
-  if (password === KNOWN_DEFAULT_PASSWORD) return false;
-  if (COMMON_BLOCKLIST.has(password.toLowerCase().trim())) return false;
-  return true;
-}
+// SEC-007: byte-identical response for unknown, already-migrated, and recovery-started accounts
+const GENERIC_RESPONSE = Object.freeze({
+  success: false,
+  status: 'recovery_sent',
+  message: 'If an eligible account matches those details, we have sent a password reset link to the registered email address.'
+});
 
-// ── Timing-Safe Legacy Hash Verifier ─────────────────────────────────────────
-const SALT = 'digihust_prod_salt_2026_sec_master';
+const sendGenericResponse = (res) => res.status(200).json(GENERIC_RESPONSE);
 
-function timingSafeCompare(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-function verifyLegacyPassword(plainText, expectedHash) {
-  if (!plainText || !expectedHash) return false;
-
-  // 1. Salted SHA-256 (hashPassword)
-  const saltedSha256 = crypto.createHash('sha256').update(`${plainText}_${SALT}`).digest('hex');
-  if (timingSafeCompare(saltedSha256, expectedHash)) return true;
-
-  // 2. Synchronous djb2 quickHashSync
-  let djbHash = 0;
-  const str = `${plainText}_${SALT}`;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    djbHash = ((djbHash << 5) - djbHash) + char;
-    djbHash |= 0;
+// LOGIC-004: paginate listUsers so accounts beyond the first 50 are never missed
+async function findAuthUserByEmail(adminClient, targetEmail) {
+  const perPage = 100;
+  for (let page = 1; page <= 100; page++) {
+    const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    const users = data?.users || [];
+    const match = users.find((u) => u.email?.trim().toLowerCase() === targetEmail);
+    if (match) return match;
+    if (users.length < perPage) break;
   }
-  const djbFormatted = `hash_${Math.abs(djbHash).toString(16)}`;
-  if (timingSafeCompare(djbFormatted, expectedHash)) return true;
-
-  // 3. Unsalted raw SHA-256
-  const rawSha256 = crypto.createHash('sha256').update(plainText).digest('hex');
-  if (timingSafeCompare(rawSha256, expectedHash)) return true;
-
-  return false;
+  return null;
 }
-
-// ── Allowed Origins for CORS ─────────────────────────────────────────────────
-const ALLOWED_ORIGINS = [
-  'https://www.digihust.tech',
-  'https://digihust.tech',
-  'https://digihust.vercel.app'
-];
 
 export default async function handler(req, res) {
-  const origin = req.headers['origin'] || '';
-  if (ALLOWED_ORIGINS.includes(origin) || origin === '') {
-    res.setHeader('Access-Control-Allow-Origin', origin || 'https://www.digihust.tech');
-    res.setHeader('Vary', 'Origin');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Credentials', 'false');
+  applyCors(req, res, 'POST,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
@@ -94,25 +62,25 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
-  const rawEmail = (req.body?.email || '').toString().trim().toLowerCase();
-  const password = (req.body?.password || '').toString();
-  const newPassword = req.body?.newPassword ? req.body.newPassword.toString() : null;
+  const ip =
+    req.headers?.['x-real-ip'] ||
+    req.headers?.['x-forwarded-for']?.split(',')[0]?.trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
 
-  // Generic anti-enumeration response helper
-  const genericAuthFailure = () => res.status(401).json({
-    success: false,
-    error: 'Email or password is incorrect.'
-  });
+  const rawInput = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  const isEmailInput = rawInput.length <= 254 && EMAIL_RE.test(rawInput);
+  const isMemberIdInput = MEMBER_ID_RE.test(rawInput);
+  const normalizedIdentifier = isEmailInput
+    ? rawInput.toLowerCase()
+    : isMemberIdInput
+      ? rawInput.toUpperCase()
+      : '';
 
-  // Rate Limiting by IP and Email
-  if (isRateLimited(`ip:${ip}`) || (rawEmail && isRateLimited(`email:${rawEmail}`))) {
+  // Rate limit by IP and validated identifier
+  if (isRateLimited(`ip:${ip}`) || (normalizedIdentifier && isRateLimited(`ident:${normalizedIdentifier}`))) {
     res.setHeader('Retry-After', '60');
-    return res.status(429).json({ success: false, error: 'Too many login attempts. Please wait 1 minute.' });
-  }
-
-  if (!rawEmail || !password) {
-    return genericAuthFailure();
+    return res.status(429).json({ success: false, error: 'Too many attempts. Please wait 1 minute.' });
   }
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -122,162 +90,86 @@ export default async function handler(req, res) {
     return res.status(500).json({ success: false, error: 'Authentication service temporarily unavailable' });
   }
 
+  // SEC-007: invalid/malformed inputs get the identical generic response before any DB call
+  if (!isEmailInput && !isMemberIdInput) {
+    return sendGenericResponse(res);
+  }
+
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
 
   try {
-    // 1. Query public.users for user metadata & legacy hash (supports email or member ID)
-    const { data: userRow } = await adminClient
+    // 1. Safe equality lookup without .or() filter interpolation (SEC-007)
+    let userQuery = adminClient
       .from('users')
-      .select('id, name, email, role, role_tier, member_id, password_hash')
-      .or(`email.ilike.${rawEmail},member_id.ilike.${rawEmail}`)
-      .maybeSingle();
+      .select('id, name, email, role, role_tier, member_id');
+
+    userQuery = isEmailInput
+      ? userQuery.eq('email', normalizedIdentifier)
+      : userQuery.eq('member_id', normalizedIdentifier);
+
+    const { data: userRow, error: userErr } = await userQuery.maybeSingle();
+    if (userErr) throw userErr;
 
     if (!userRow) {
-      // Non-existent user: generic response to prevent user enumeration
-      return genericAuthFailure();
+      return sendGenericResponse(res);
     }
 
-    const normalizedEmail = (userRow.email || rawEmail).trim().toLowerCase();
-
-    // 2. Query legacy_accounts table for migration status
-    const { data: legacyAcc } = await adminClient
-      .from('legacy_accounts')
-      .select('legacy_id, status, auth_user_id, failed_attempts')
-      .or(`legacy_id.eq.${userRow.id},email_normalized.eq.${normalizedEmail}`)
-      .maybeSingle();
-
-    // If account has already completed migration, signal client to use native Supabase Auth
-    if (legacyAcc && legacyAcc.status === 'completed') {
-      return res.status(200).json({
-        success: false,
-        status: 'already_migrated',
-        email: normalizedEmail,
-        message: 'Account already upgraded. Please sign in with your Supabase Auth password.'
-      });
+    // LOGIC-004: never treat a member ID or invalid value as an Auth email
+    const normalizedEmail = typeof userRow.email === 'string' ? userRow.email.trim().toLowerCase() : '';
+    if (!normalizedEmail || !EMAIL_RE.test(normalizedEmail)) {
+      return sendGenericResponse(res);
     }
 
-    if (!userRow.password_hash) {
-      // User has no legacy password set
-      return genericAuthFailure();
-    }
+    // 2. Ensure a Supabase Auth user exists and is linked to public.users.auth_user_id
+    let authUser = await findAuthUserByEmail(adminClient, normalizedEmail);
 
-    // 3. Timing-safe verification of legacy password
-    const isPasswordValid = verifyLegacyPassword(password, userRow.password_hash);
-    if (!isPasswordValid) {
-      // Increment failed attempts in legacy_accounts
-      if (legacyAcc) {
-        await adminClient
-          .from('legacy_accounts')
-          .update({ failed_attempts: (legacyAcc.failed_attempts || 0) + 1, updated_at: new Date().toISOString() })
-          .eq('legacy_id', legacyAcc.legacy_id);
-      }
-      return genericAuthFailure();
-    }
-
-    // 4. Password validation against new policy
-    let finalPassword = password;
-    const currentMeetsPolicy = validatePasswordPolicy(password);
-
-    if (!currentMeetsPolicy) {
-      if (!newPassword) {
-        // Prompt client to provide a new secure password
-        return res.status(200).json({
-          success: true,
-          status: 'requires_new_password',
-          message: 'Your account requires an updated password of at least 12 characters to meet our security standard.'
-        });
-      }
-
-      // Validate user's chosen new password
-      if (!validatePasswordPolicy(newPassword)) {
-        return res.status(400).json({
-          success: false,
-          error: 'New password must be at least 12 characters and not be a common or default password.'
-        });
-      }
-      finalPassword = newPassword;
-    }
-
-    // 5. Create or update user in Supabase Auth
-    let authUser = null;
-    const { data: existingAuth } = await adminClient.auth.admin.listUsers();
-    const existing = existingAuth?.users?.find(u => u.email?.toLowerCase() === rawEmail);
-
-    if (existing) {
-      // Update password for existing Auth stub
-      const { data: updated, error: updateErr } = await adminClient.auth.admin.updateUserById(existing.id, {
-        password: finalPassword,
-        email_confirm: true,
-        user_metadata: { name: userRow.name, member_id: userRow.member_id },
-        app_metadata: { role_tier: userRow.role_tier || 'member' }
-      });
-      if (updateErr) throw updateErr;
-      authUser = updated.user;
-    } else {
-      // Create fresh user in Supabase Auth
+    if (!authUser) {
+      const randomPassword = crypto.randomBytes(32).toString('base64url');
       const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
-        email: rawEmail,
-        password: finalPassword,
+        email: normalizedEmail,
+        password: randomPassword,
         email_confirm: true,
         user_metadata: { name: userRow.name, member_id: userRow.member_id },
         app_metadata: {
-          role_tier: userRow.role_tier || 'member',
-          is_admin: ['ceo', 'manager'].includes(userRow.role_tier)
+          app_user_id: userRow.id,
+          role_tier: userRow.role_tier || 'member'
         }
       });
-      if (createErr) throw createErr;
+
+      if (createErr || !created?.user) {
+        return sendGenericResponse(res);
+      }
+
       authUser = created.user;
+
+      const { error: linkErr } = await adminClient
+        .from('users')
+        .update({
+          auth_user_id: authUser.id,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', userRow.id);
+
+      if (linkErr) {
+        // LOGIC-004: roll back newly created Auth user if linking public.users fails
+        await adminClient.auth.admin.deleteUser(authUser.id).catch(() => {});
+        return sendGenericResponse(res);
+      }
     }
 
-    // 6. Update legacy_accounts status = 'completed'
-    await adminClient
-      .from('legacy_accounts')
-      .upsert({
-        legacy_id: userRow.id,
-        email_normalized: rawEmail,
-        auth_user_id: authUser.id,
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      });
-
-    // 7. Update public.users linkage & clear legacy password hash
-    await adminClient
-      .from('users')
-      .update({
-        auth_user_id: authUser.id,
-        password_hash: null, // Wipe legacy hash upon successful migration!
-        is_first_login: false,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', userRow.id);
-
-    // 8. Role assignments in user_roles table
-    await adminClient
-      .from('user_roles')
-      .upsert({
-        user_id: authUser.id,
-        role_tier: userRow.role_tier || 'member'
-      }, { onConflict: 'user_id' });
-
-    const isStaffOrAdmin = ['ceo', 'manager'].includes(userRow.role_tier);
-
-    return res.status(200).json({
-      success: true,
-      status: 'migrated',
-      email: normalizedEmail,
-      authUserId: authUser.id,
-      requires_mfa_setup: isStaffOrAdmin,
-      message: 'Account successfully upgraded to modern security authentication.'
+    // 3. SEC-003: never log in via legacy hashes; always issue a Supabase recovery email
+    const siteUrl = (process.env.VITE_SITE_URL || 'https://www.digihust.tech').replace(/\/+$/, '');
+    await adminClient.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo: `${siteUrl}/reset-password`
     });
 
-  } catch (err) {
-    // Return generic error without leaking database or execution details
+    return sendGenericResponse(res);
+  } catch {
     return res.status(500).json({
       success: false,
-      error: 'An unexpected error occurred during account migration. Please try again.'
+      error: 'Authentication service temporarily unavailable'
     });
   }
 }
