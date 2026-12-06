@@ -10,8 +10,9 @@ export const ForcePasswordReset: React.FC = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     if (newPassword.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
@@ -20,8 +21,13 @@ export const ForcePasswordReset: React.FC = () => {
       setError('Passwords do not match.');
       return;
     }
-    changePassword(newPassword);
+    const res = await changePassword(newPassword);
+    if (!res.success && res.error) {
+      setError(res.error);
+    }
   };
+
+  if (!currentUser) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">

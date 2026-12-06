@@ -7,12 +7,7 @@ export const PREVIEW_STORAGE_KEY = 'digihust_portal_preview_role';
  * so production deployments never expose one-click privileged access.
  */
 export function isLocalPreviewAllowed(): boolean {
-  if (import.meta.env.DEV) return true;
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    return host === 'localhost' || host === '127.0.0.1';
-  }
-  return false;
+  return import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_PREVIEW === 'true';
 }
 
 export function isPreviewReadOnlySession(): boolean {

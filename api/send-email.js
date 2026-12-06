@@ -1,5 +1,5 @@
 import { sendNotificationEmail, buildSafeEmailRequest } from '../server/emailNotifier.js';
-import { applyCors, checkCaller } from './_lib/auth.js';
+import { applyCors, requireUser } from './_lib/auth.js';
 
 // SEC-012: lead / newsletter notification emails are sent from here, so no
 // EmailJS IDs or keys ship to the browser.
@@ -34,10 +34,10 @@ export default async function handler(req, res) {
     return;
   }
 
-  // TODO(SEC-001): Origin allowlist only until requests carry a verifiable session
-  const denied = checkCaller(req);
-  if (denied) {
-    res.status(denied.status).json({ success: false, error: denied.error });
+  // SEC-001: require verified Supabase Auth session
+  const auth = await requireUser(req);
+  if (auth.error) {
+    res.status(auth.error.status).json({ success: false, error: auth.error.message });
     return;
   }
 

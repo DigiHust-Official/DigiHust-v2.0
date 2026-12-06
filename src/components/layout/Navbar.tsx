@@ -23,7 +23,7 @@ if (!TRANSLATIONS.en['nav.contactUs']) {
 export const Navbar: React.FC = () => {
   const location = useLocation();
   const { t } = useLanguage();
-  const { isAuthenticated } = useApp();
+  const { isAuthenticated, currentUser } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const linksContainerRef = useRef<HTMLDivElement>(null);
@@ -258,7 +258,7 @@ export const Navbar: React.FC = () => {
   }
 
   if (isPortal) {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || !currentUser) {
       return null;
     }
     return <PortalNavbar />;

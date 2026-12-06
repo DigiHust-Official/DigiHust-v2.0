@@ -22,6 +22,10 @@ function leadInsertErrorMessage(error: { code?: string }): string {
   return 'We could not save your request. Please try again.';
 }
 
+// Explicit column list for `public.users` (SEC-001: omit legacy credential hash column).
+export const USER_SAFE_COLUMNS =
+  'id, name, email, role, role_tier, group_id, title, avatar_url, specialties, status, join_year, bio, short_info, portfolio_url, phone, member_id, is_first_login, custom_permissions, auth_user_id, created_at, updated_at';
+
 // Row shape for `users` writes (shared by upsertUser and the bulk upsertUsers).
 function userToDbRow(user: User): Record<string, any> {
   // Encode isCeoMaster flag inside custom_permissions so it persists cross-device
@@ -45,7 +49,6 @@ function userToDbRow(user: User): Record<string, any> {
     portfolio_url: user.portfolioUrl || null,
     phone: user.phone || '',
     member_id: user.memberId || FALLBACK_MEMBER_ID,
-    password_hash: user.passwordHash || '',
     is_first_login: user.forcePasswordChange || false,
     custom_permissions: permsWithFlags,
     updated_at: new Date().toISOString()
@@ -84,12 +87,62 @@ export function isDbPreviewReadOnly(): boolean {
 
 export const dbService = {
   // ── 1. Fetch All Initial Application State ──
-  async fetchInitialData() {
+  async fetchInitialData(options?: { authenticated?: boolean }) {
     if (!isSupabaseConfigured || !supabase) {
       return null;
     }
 
     try {
+      let authenticated = options?.authenticated;
+      if (authenticated === undefined) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        authenticated = Boolean(sessionData?.session);
+      }
+
+      if (!authenticated) {
+        // SEC-001: unauthenticated visitors only load public CMS/certificate/settings data.
+        const [certsRes, cmsRes, settingsRes] = await Promise.all([
+          supabase.from('certificates').select('*').order('created_at', { ascending: false }),
+          supabase.from('site_content').select('*').eq('id', 'primary_cms').single(),
+          supabase.from('settings').select('*').eq('id', 'global').single(),
+        ]);
+        const failed: string[] = [];
+        const list = <T,>(table: string, res: { data: any[] | null; error: any }, map: (row: any) => T): T[] | null => {
+          if (res.error) {
+            console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
+            failed.push(table);
+            return null;
+          }
+          return (res.data || []).map((row) => map(row));
+        };
+        const single = (table: string, res: { data: any; error: any }): any | null => {
+          if (res.error) {
+            if (res.error.code !== 'PGRST116') {
+              console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
+              failed.push(table);
+            }
+            return null;
+          }
+          return res.data;
+        };
+        const cmsRow = single('site_content', cmsRes);
+        const settingsRow = single('settings', settingsRes);
+        return {
+          users: null,
+          leads: null,
+          projects: null,
+          assignments: null,
+          certificates: list('certificates', certsRes, mapCertFromDb),
+          announcements: null,
+          siteContent: (cmsRow?.data ?? null) as SiteContent | null,
+          auditLogs: null,
+          payouts: null,
+          applicants: null,
+          settings: settingsRow ? mapSettingsFromDb(settingsRow) : null,
+          failed,
+        };
+      }
+
       const [
         usersRes,
         leadsRes,
@@ -103,7 +156,7 @@ export const dbService = {
         applicantsRes,
         settingsRes
       ] = await Promise.all([
-        supabase.from('users').select('*'),
+        supabase.from('users').select(USER_SAFE_COLUMNS),
         supabase.from('leads').select('*').order('created_at', { ascending: false }),
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('assignments').select('*').order('created_at', { ascending: false }),
@@ -158,6 +211,27 @@ export const dbService = {
     } catch (err) {
       console.warn('Supabase fetch failed, keeping local cache:', err);
       return null;
+    }
+  },
+
+  // ── Fetch single authenticated user profile by auth_user_id (SEC-001) ──
+  async fetchUserByAuthId(authUserId: string): Promise<{ user: User | null; error?: string }> {
+    if (!isSupabaseConfigured || !supabase || !authUserId) {
+      return { user: null, error: 'Authentication service unavailable' };
+    }
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select(USER_SAFE_COLUMNS)
+        .eq('auth_user_id', authUserId)
+        .maybeSingle();
+      if (error) {
+        console.warn('fetchUserByAuthId failed:', error.message);
+        return { user: null, error: error.message };
+      }
+      return { user: data ? mapUserFromDb(data) : null };
+    } catch (err: any) {
+      return { user: null, error: err?.message || 'Failed to load user profile' };
     }
   },
 
@@ -954,11 +1028,10 @@ export const dbService = {
         return { success: false, error: 'Invalid or expired 6-digit verification code. Please request a new one.' };
       }
 
-      // 3. Update password_hash in Supabase users table
+      // Legacy credential hash updates removed in SEC-001 (handled by Supabase recovery in R2c).
       const { error: updateErr } = await supabase
         .from('users')
         .update({
-          password_hash: newPasswordHash,
           is_first_login: false,
           updated_at: new Date().toISOString()
         })
@@ -1160,7 +1233,6 @@ function mapUserFromDb(row: any): User {
     portfolioUrl: row.portfolio_url || '',
     phone: row.phone || '',
     memberId: row.member_id || 'DGH2600001',
-    passwordHash: row.password_hash || '',
     forcePasswordChange: row.is_first_login || false,
     isCeoMaster,
     completedProjectsCount: 0,

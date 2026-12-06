@@ -18,7 +18,7 @@ import { Applicant, GroupId, UserRole } from '../../../types';
 export const ApplicantWorkflowQueue: React.FC = () => {
   const { applicants, groups, currentUser, approveApplicant, rejectApplicant, requestMoreInfoApplicant } = useApp();
 
-  const isManagement = currentUser.role === 'management';
+  const isManagement = currentUser?.role === 'management';
 
   const [filterTab, setFilterTab] = useState<'pending' | 'more_info_requested' | 'approved' | 'rejected' | 'all'>('pending');
   const [rejectModalAppId, setRejectModalAppId] = useState<string | null>(null);

@@ -91,7 +91,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
   const [overrideLdr, setOverrideLdr] = useState(25);
   const [overrideFl, setOverrideFl] = useState(60);
 
-  if (!user) return null;
+  if (!user || !currentUser) return null;
 
   const isManagement = currentUser.role === 'management';
   const isSelf = currentUser.id === user.id;

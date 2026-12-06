@@ -8,8 +8,14 @@ import {
 import { useApp } from '../../context/AppContext';
 import { isDbPreviewReadOnly } from '../../lib/dbService';
 import { isPreviewReadOnlySession } from '../../lib/previewAccounts';
+import { supabase } from '../../lib/supabase';
 
 const previewBlocked = () => isDbPreviewReadOnly() || isPreviewReadOnlySession();
+
+async function getAdminAuthHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+}
 
 interface MigrationStats {
   total: number;
@@ -119,7 +125,9 @@ export const MigrationAdminView: React.FC = () => {
   const fetchStats = useCallback(async () => {
     setLoadingStats(true);
     try {
-      const res = await fetch('/api/migration-admin?action=stats');
+      const res = await fetch('/api/migration-admin?action=stats', {
+        headers: await getAdminAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         setStats(data);
@@ -169,7 +177,9 @@ export const MigrationAdminView: React.FC = () => {
         status: statusFilter,
         search: searchQuery
       });
-      const res = await fetch(`/api/migration-admin?${params.toString()}`);
+      const res = await fetch(`/api/migration-admin?${params.toString()}`, {
+        headers: await getAdminAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         setAccounts(data.accounts || []);
@@ -199,7 +209,7 @@ export const MigrationAdminView: React.FC = () => {
     try {
       const res = await fetch('/api/migration-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'update_config',
           notice_at: new Date(noticeDate).toISOString(),
@@ -235,7 +245,7 @@ export const MigrationAdminView: React.FC = () => {
     try {
       const res = await fetch('/api/migration-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'send_test_email',
           admin_email: testEmail
@@ -265,7 +275,7 @@ export const MigrationAdminView: React.FC = () => {
     try {
       const res = await fetch('/api/migration-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ action: 'dry_run' })
       });
       const data = await res.json();
@@ -293,7 +303,7 @@ export const MigrationAdminView: React.FC = () => {
     try {
       const res = await fetch('/api/migration-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'approve',
           approver_name: currentUser?.name || 'Executive Admin'
@@ -325,7 +335,7 @@ export const MigrationAdminView: React.FC = () => {
     try {
       const res = await fetch('/api/migration-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'toggle_pause',
           paused: nextPaused
@@ -354,7 +364,7 @@ export const MigrationAdminView: React.FC = () => {
     try {
       const res = await fetch('/api/migration-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action: 'export_csv',
           admin_password: csvPassword

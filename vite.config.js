@@ -4,6 +4,7 @@ import path from 'path';
 import { checkEmailAddress } from './server/emailVerifier.js';
 import { sendWhatsAppNotification, buildSafeLead } from './server/whatsappNotifier.js';
 import { sendNotificationEmail, buildSafeEmailRequest } from './server/emailNotifier.js';
+import { requireUser } from './api/_lib/auth.js';
 
 // Dev-only CORS: allow localhost / loopback origins only (any port).
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
@@ -56,7 +57,7 @@ function serverApiPlugin() {
           res.setHeader('Content-Type', 'application/json');
           setLocalCors(req, res);
           res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
           if (req.method === 'OPTIONS') {
             res.statusCode = 200;
@@ -68,7 +69,12 @@ function serverApiPlugin() {
             res.end(JSON.stringify({ error: 'Method not allowed' }));
             return;
           }
-          if (rejectForeignOrigin(req, res)) return;
+          const auth = await requireUser(req);
+          if (auth.error) {
+            res.statusCode = auth.error.status;
+            res.end(JSON.stringify({ success: false, error: auth.error.message }));
+            return;
+          }
 
           let body = '';
           req.on('data', (chunk) => {
@@ -76,11 +82,16 @@ function serverApiPlugin() {
           });
           req.on('end', async () => {
             try {
-              // SEC-006: same validation as api/send-whatsapp.js; respond with { success } only
+              // SEC-006 / SEC-001: same validation as api/send-whatsapp.js; respond with { success } only
               const leadData = buildSafeLead(body ? JSON.parse(body) : null);
               if (!leadData) {
                 res.statusCode = 400;
                 res.end(JSON.stringify({ success: false, error: 'Missing or invalid fields: name, email.' }));
+                return;
+              }
+              if (leadData.isTest && !['ceo', 'manager'].includes(auth.roleTier)) {
+                res.statusCode = 403;
+                res.end(JSON.stringify({ success: false, error: 'Forbidden' }));
                 return;
               }
               const result = await sendWhatsAppNotification(leadData);
@@ -93,11 +104,11 @@ function serverApiPlugin() {
             }
           });
         } else if (req.url && req.url.startsWith('/api/send-email')) {
-          // SEC-012: same validation as api/send-email.js; respond with { success } only
+          // SEC-012 / SEC-001: same validation & auth as api/send-email.js
           res.setHeader('Content-Type', 'application/json');
           setLocalCors(req, res);
           res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
           if (req.method === 'OPTIONS') {
             res.statusCode = 200;
@@ -109,7 +120,12 @@ function serverApiPlugin() {
             res.end(JSON.stringify({ error: 'Method not allowed' }));
             return;
           }
-          if (rejectForeignOrigin(req, res)) return;
+          const auth = await requireUser(req);
+          if (auth.error) {
+            res.statusCode = auth.error.status;
+            res.end(JSON.stringify({ success: false, error: auth.error.message }));
+            return;
+          }
 
           let body = '';
           req.on('data', (chunk) => {

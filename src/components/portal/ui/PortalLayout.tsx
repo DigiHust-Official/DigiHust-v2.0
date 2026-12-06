@@ -319,14 +319,14 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   }
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/portal/login');
   };
 
-  const handleChangePasswordSubmit = (e: React.FormEvent) => {
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = changePassword(newPassword);
+    const res = await changePassword(newPassword);
     setPwdFeedback(res);
     if (res.success) {
       setTimeout(() => {

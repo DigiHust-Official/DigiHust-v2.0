@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { User, UserRoleTier } from '../../types';
 import { PortalLayout } from './ui';
+import { BoxesLoader } from '../ui/BoxesLoader';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -13,21 +14,26 @@ interface ProtectedRouteProps {
 }
 
 /**
- * ProtectedRoute | wraps portal pages and redirects unauthenticated
- * visitors to the portal login page, preserving the intended destination
- * so they are automatically redirected after a successful login.
- * With `allow`, also redirects logged-in users who lack the required role.
+ * ProtectedRoute | waits for Supabase Auth session + profile role to load,
+ * then enforces authentication and optional role checks without flashing protected UI.
  */
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   allow,
   deniedRedirect = '/portal',
 }) => {
-  const { isAuthenticated, currentTier, currentUser } = useApp();
+  const { isAuthenticated, authLoading, currentTier, currentUser } = useApp();
   const location = useLocation();
 
-  if (!isAuthenticated) {
-    // Preserve the path the user tried to visit so we can redirect after login
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-page)] px-4">
+        <BoxesLoader size={36} showBrandText subtitle="Verifying session" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || !currentUser) {
     return <Navigate to="/portal/login" state={{ from: location }} replace />;
   }
 

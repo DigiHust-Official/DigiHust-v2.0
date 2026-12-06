@@ -1,18 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import crypto from 'crypto';
-import { createClient } from '@supabase/supabase-js';
-import { applyCors } from './_lib/auth.js';
+import { applyCors, requireUser } from './_lib/auth.js';
 
 const EMAIL_RE = /^[a-z0-9._+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
-
-function timingSafeEqualStr(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
-}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,28 +79,12 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // SEC-005: temporary admin-only gate via ADMIN_API_SECRET.
-  // TODO(SEC-001): replace with Supabase Auth JWT + CEO/manager role check once Phase 1 is live.
-  const expectedSecret = process.env.ADMIN_API_SECRET;
-  if (!expectedSecret || !expectedSecret.trim()) {
-    return res.status(500).json({ error: 'Admin API not configured' });
+  // SEC-005 / SEC-001: verify Supabase Auth JWT and require CEO or manager role.
+  const auth = await requireUser(req, { allowedTiers: ['ceo', 'manager'] });
+  if (auth.error) {
+    return res.status(auth.error.status).json({ error: auth.error.message });
   }
-  const authHeader = typeof req.headers?.authorization === 'string' ? req.headers.authorization : '';
-  const providedSecret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  if (!providedSecret || !timingSafeEqualStr(providedSecret, expectedSecret)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    return res.status(500).json({ error: 'Supabase credentials missing on server' });
-  }
-
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
+  const adminClient = auth.adminClient;
 
   try {
     // ── 1. GET: Fetch Statistics & Configuration ──────────────────────────────
