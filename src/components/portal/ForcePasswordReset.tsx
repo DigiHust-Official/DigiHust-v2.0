@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, CheckCircle2, ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { validatePassword } from '../../lib/passwordPolicy';
 
 export const ForcePasswordReset: React.FC = () => {
   const { currentUser, changePassword } = useApp();
@@ -13,8 +14,9 @@ export const ForcePasswordReset: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      setError(check.error || 'Invalid password.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -60,7 +62,7 @@ export const ForcePasswordReset: React.FC = () => {
                 type={showNewPassword ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min 8 characters"
+                placeholder="Min 8 chars, letters & numbers"
                 required
                 className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl pl-10 pr-10 py-2.5 text-sm text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
               />

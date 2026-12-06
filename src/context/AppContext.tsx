@@ -16,7 +16,8 @@ import { getUserRoleTier, PERMISSIONS } from '../lib/permissions';
 import { dbService, setDbPreviewReadOnly } from '../lib/dbService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
-import { emailService } from '../lib/emailService';
+import { isPreviewReadOnlySession } from '../lib/previewAccounts';
+import { validatePassword, GENERIC_RESET_MESSAGE, requestSupabasePasswordReset } from '../lib/passwordPolicy';
 import { createDebouncedStorageWriter } from '../lib/debouncedStorage';
 import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
 import {
@@ -57,8 +58,7 @@ interface AppContextType {
   exitPreviewMode: () => void;
   logout: () => Promise<void>;
   changePassword: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
-  requestPasswordReset: (emailOrMemberId: string) => Promise<{ success: boolean; message: string; email?: string }>;
-  completePasswordResetWithOtp: (email: string, otp: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
 
   // Master CEO User & Security Governance Actions
   createUserAccount: (
@@ -880,8 +880,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const changePassword = async (newPassword: string): Promise<{ success: boolean; error?: string }> => {
-    if (!newPassword || newPassword.length < 8) {
-      return { success: false, error: 'Password must be at least 8 characters.' };
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      return { success: false, error: check.error || 'Invalid password.' };
     }
     if (!isSupabaseConfigured || !supabase || !currentUser) {
       return { success: false, error: 'No active authenticated session.' };
@@ -897,73 +898,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true };
   };
 
-  const requestPasswordReset = async (emailOrMemberId: string): Promise<{ success: boolean; message: string; email?: string }> => {
-    const clean = emailOrMemberId.trim().toLowerCase();
-    const foundUser = users.find(u =>
-      u.email?.trim().toLowerCase() === clean ||
-      u.memberId?.trim().toLowerCase() === clean
-    );
-
-    if (!foundUser || !foundUser.email) {
-      return {
-        success: false,
-        message: 'No active DigiHust account found with this email address or Member ID.'
-      };
-    }
-
-    // 1. Generate and store OTP in Supabase cloud
-    const otpRes = await dbService.createPasswordResetOtp(foundUser.email, foundUser.name);
-    if (!otpRes.success || !otpRes.otp) {
-      return {
-        success: false,
-        message: otpRes.error || 'Failed to generate security reset code. Please try again.'
-      };
-    }
-
-    // 2. Dispatch real recovery email via configured Supabase SMTP
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://digihust.com';
-        await supabase.auth.resetPasswordForEmail(foundUser.email, {
-          redirectTo: `${origin}/portal/login#type=recovery`
-        });
-      } catch (err) {
-        console.warn('[Supabase Auth] SMTP dispatch info:', err);
+  const requestPasswordReset = async (email: string): Promise<{ success: boolean; message: string }> => {
+    if (isPreviewReadOnlySession() || isPreviewMode) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { success: false, message: 'Please enter a valid email address.' };
       }
+      return {
+        success: true,
+        message: GENERIC_RESET_MESSAGE
+      };
     }
 
-    // 3. Dispatch backup email service
-    await emailService.sendPasswordResetEmail(foundUser.email, foundUser.name, otpRes.otp);
-
-    return {
-      success: true,
-      email: foundUser.email,
-      message: `A secure password reset email has been dispatched to ${foundUser.email}. Please check your inbox (and spam folder) for the reset link or 6-digit code.`
-    };
-  };
-
-  const completePasswordResetWithOtp = async (email: string, otp: string, newPassword: string): Promise<{ success: boolean; error?: string }> => {
-    if (!newPassword || newPassword.length < 6) {
-      return { success: false, error: 'New password must be at least 6 characters.' };
-    }
-
-    const cleanEmail = email.trim().toLowerCase();
-
-    const resetRes = await dbService.verifyAndResetPassword(cleanEmail, otp, '');
-    if (!resetRes.success) {
-      return { success: false, error: resetRes.error || 'Password reset failed.' };
-    }
-
-    // Update in React state
-    setUsers(prev => prev.map(u => u.email.toLowerCase() === cleanEmail ? { ...u, forcePasswordChange: false } : u));
-
-    if (currentUser && currentUser.email.toLowerCase() === cleanEmail) {
-      const updatedUser = { ...currentUser, forcePasswordChange: false };
-      setCurrentUser(updatedUser);
-    }
-
-    showToast(`Password for ${cleanEmail} has been reset successfully!`, 'success', 'Password Updated');
-    return { success: true };
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.digihust.tech';
+    return requestSupabasePasswordReset(isSupabaseConfigured ? supabase : null, email, `${origin}/reset-password`);
   };
 
   // ── CEO MASTER USER & SECURITY GOVERNANCE ─────────────────────────────────
@@ -2434,7 +2382,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         logout,
         changePassword,
         requestPasswordReset,
-        completePasswordResetWithOtp,
 
         // CEO Master User Governance
         createUserAccount,

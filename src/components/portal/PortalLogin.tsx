@@ -19,7 +19,6 @@ export const PortalLogin: React.FC = () => {
     enterPreviewRole,
     announcements,
     requestPasswordReset,
-    completePasswordResetWithOtp,
   } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
@@ -40,39 +39,12 @@ export const PortalLogin: React.FC = () => {
     }
   }, [authLoading, isAuthenticated, currentUser, navigate, from]);
 
-  // 2-Step Automated Password Reset State
+  // Single-step Password Reset Request State (Supabase recovery link)
   const [resetModalOpen, setResetModalOpen] = useState(false);
-  const [resetStep, setResetStep] = useState<'request' | 'verify' | 'success'>('request');
   const [resetEmail, setResetEmail] = useState('');
-  const [verifiedEmail, setVerifiedEmail] = useState('');
-  const [resetOtp, setResetOtp] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
-  const [resendTimer, setResendTimer] = useState(0);
-
-  // Countdown timer for resending code
-  React.useEffect(() => {
-    if (resendTimer <= 0) return;
-    const interval = setInterval(() => {
-      setResendTimer((prev) => prev - 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [resendTimer]);
-
-  // Detect if member arrived via Supabase Password Recovery Email Link
-  React.useEffect(() => {
-    const hash = window.location.hash || window.location.search;
-    if (hash.includes('type=recovery') || hash.includes('access_token')) {
-      setResetModalOpen(true);
-      setResetStep('verify');
-      if (email && email.includes('@')) {
-        setVerifiedEmail(email);
-      }
-    }
-  }, [email]);
+  const [resetSentMessage, setResetSentMessage] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,88 +77,32 @@ export const PortalLogin: React.FC = () => {
 
   const handleOpenResetModal = () => {
     setResetModalOpen(true);
-    setResetStep('request');
     setResetError('');
-    setResetOtp('');
-    setNewPassword('');
-    setConfirmPassword('');
+    setResetSentMessage('');
     if (email && email.includes('@')) {
       setResetEmail(email);
     }
   };
 
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const handleSendResetLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setResetError('');
-    if (!resetEmail.trim()) {
-      setResetError('Please enter your registered email address or Member ID.');
+    const cleanEmail = resetEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setResetError('Please enter a valid registered email address.');
       return;
     }
 
     setResetLoading(true);
     try {
-      const res = await requestPasswordReset(resetEmail.trim());
-      if (res.success && res.email) {
-        setVerifiedEmail(res.email);
-        setResetStep('verify');
-        setResendTimer(60);
-      } else {
-        setResetError(res.message || 'No registered account found with that email or Member ID.');
-      }
-    } catch {
-      setResetError('Failed to dispatch recovery code. Please try again.');
-    } finally {
-      setResetLoading(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    if (resendTimer > 0 || !verifiedEmail) return;
-    setResetLoading(true);
-    setResetError('');
-    try {
-      const res = await requestPasswordReset(verifiedEmail);
+      const res = await requestPasswordReset(cleanEmail);
       if (res.success) {
-        setResendTimer(60);
+        setResetSentMessage(res.message);
       } else {
-        setResetError(res.message);
+        setResetError(res.message || 'Unable to process password reset request.');
       }
     } catch {
-      setResetError('Failed to resend code.');
-    } finally {
-      setResetLoading(false);
-    }
-  };
-
-  const handleVerifyAndReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setResetError('');
-
-    if (!resetOtp.trim() || resetOtp.trim().length !== 6) {
-      setResetError('Please enter the valid 6-digit verification code.');
-      return;
-    }
-    if (!newPassword || newPassword.length < 6) {
-      setResetError('Password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setResetError('Passwords do not match. Please re-enter.');
-      return;
-    }
-
-    setResetLoading(true);
-    try {
-      const res = await completePasswordResetWithOtp(verifiedEmail, resetOtp.trim(), newPassword);
-      if (res.success) {
-        setResetStep('success');
-        setPassword('');
-        setEmail(verifiedEmail);
-      } else {
-        setResetError(res.error || 'Verification failed. The code may be invalid or expired.');
-      }
-    } catch {
-      setResetError('Password reset failed. Please try again.');
+      setResetError('Failed to process password reset request. Please try again.');
     } finally {
       setResetLoading(false);
     }
@@ -429,7 +345,7 @@ export const PortalLogin: React.FC = () => {
         </div>
       </div>
 
-      {/* Automated 2-Step Password Reset Modal */}
+      {/* Supabase Recovery Link Modal */}
       {resetModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <motion.div
@@ -445,12 +361,10 @@ export const PortalLogin: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-display font-extrabold text-base text-[var(--text-heading)]">
-                    Self-Service Password Reset
+                    Reset Your Password
                   </h3>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    {resetStep === 'request' && 'Step 1 of 2: Request Security Code'}
-                    {resetStep === 'verify' && 'Step 2 of 2: Verify & Set New Password'}
-                    {resetStep === 'success' && 'Password Reset Complete'}
+                    {resetSentMessage ? 'Check your email inbox' : 'We will send a secure recovery link'}
                   </p>
                 </div>
               </div>
@@ -458,12 +372,12 @@ export const PortalLogin: React.FC = () => {
                 type="button"
                 onClick={() => setResetModalOpen(false)}
                 className="p-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-heading)] hover:bg-[var(--bg-subtle)] transition-colors"
+                aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Error Display */}
             {resetError && (
               <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -471,25 +385,41 @@ export const PortalLogin: React.FC = () => {
               </div>
             )}
 
-            {/* Step 1: Request 6-Digit Code */}
-            {resetStep === 'request' && (
-              <form onSubmit={handleSendOtp} className="space-y-4">
+            {resetSentMessage ? (
+              <div className="text-center space-y-4 py-2">
+                <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
                 <p className="text-xs text-[var(--text-body)] leading-relaxed">
-                  Enter your registered DigiHust email address or Member ID. We will send a secure 6-digit verification code directly to your email inbox.
+                  {resetSentMessage}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setResetModalOpen(false)}
+                  className="w-full py-3 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg transition-all cursor-pointer"
+                >
+                  Back to Login
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSendResetLink} className="space-y-4">
+                <p className="text-xs text-[var(--text-body)] leading-relaxed">
+                  Enter your registered email address and we will send a secure one-time password reset link to your inbox.
                 </p>
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-                    Registered Email or Member ID *
+                    Registered Email *
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
                     <input
-                      type="text"
+                      type="email"
+                      autoComplete="email"
                       required
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
-                      placeholder="e.g. member@gmail.com or DGH2600150"
+                      placeholder="you@digihust.tech"
                       className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl pl-10 pr-4 py-2.5 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
                     />
                   </div>
@@ -511,11 +441,11 @@ export const PortalLogin: React.FC = () => {
                     {resetLoading ? (
                       <>
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        <span>Sending Code...</span>
+                        <span>Sending Link...</span>
                       </>
                     ) : (
                       <>
-                        <span>Send 6-Digit Code</span>
+                        <span>Send Reset Link</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </>
                     )}
@@ -523,124 +453,6 @@ export const PortalLogin: React.FC = () => {
                 </div>
               </form>
             )}
-
-            {/* Step 2: Verify OTP & Enter New Password */}
-            {resetStep === 'verify' && (
-              <form onSubmit={handleVerifyAndReset} className="space-y-4">
-                <div className="p-3 rounded-2xl bg-[var(--brand-teal)]/10 border border-[var(--brand-teal)]/20 text-[11px] text-[var(--text-body)]">
-                  A 6-digit verification code was sent to <strong className="text-[var(--text-heading)]">{verifiedEmail}</strong>. Code expires in 15 minutes.
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-                    6-Digit Verification Code *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    value={resetOtp}
-                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
-                    className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-4 py-3 text-center font-mono text-lg font-extrabold tracking-widest text-[var(--brand-teal)] focus:border-[var(--brand-teal)] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      New Password *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="text-[11px] text-[var(--brand-teal)] hover:underline flex items-center space-x-1"
-                    >
-                      {showNewPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                      <span>{showNewPassword ? 'Hide' : 'Show'}</span>
-                    </button>
-                  </div>
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 6 characters"
-                    className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
-                    Confirm New Password *
-                  </label>
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your new password"
-                    className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between pt-2">
-                  <button
-                    type="button"
-                    disabled={resendTimer > 0 || resetLoading}
-                    onClick={handleResendOtp}
-                    className="text-xs text-[var(--brand-teal)] hover:underline font-semibold disabled:text-[var(--text-muted)] disabled:no-underline cursor-pointer"
-                  >
-                    {resendTimer > 0 ? `Resend Code in (${resendTimer}s)` : 'Resend Code'}
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={resetLoading}
-                    className="px-5 py-2.5 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-md flex items-center space-x-2 disabled:opacity-50 transition-all cursor-pointer"
-                  >
-                    {resetLoading ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        <span>Updating...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Update Password</span>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* Step 3: Success Confirmation */}
-            {resetStep === 'success' && (
-              <div className="text-center space-y-4 py-2">
-                <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
-                <div>
-                  <h4 className="font-display font-extrabold text-base text-[var(--text-heading)]">
-                    Password Reset Successfully!
-                  </h4>
-                  <p className="text-xs text-[var(--text-body)] mt-1">
-                    Your password has been updated in the cloud. You can now log in to your portal using your new password.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setResetModalOpen(false)}
-                  className="w-full py-3 rounded-xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white text-xs font-bold shadow-lg transition-all cursor-pointer"
-                >
-                  Proceed to Login
-                </button>
-              </div>
-            )}
-
           </motion.div>
         </div>
       )}
