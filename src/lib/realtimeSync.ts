@@ -8,7 +8,7 @@
  */
 
 export type SyncEventPayload = {
-  type: 'USERS_UPDATED' | 'PROFILE_UPDATED' | 'PINNED_UPDATED' | 'CMS_UPDATED' | 'FULL_SYNC';
+  type: 'USERS_UPDATED' | 'PROFILE_UPDATED' | 'PINNED_UPDATED' | 'CMS_UPDATED' | 'FULL_SYNC' | 'LOGOUT';
   timestamp: number;
   senderId: string;
   data: any;
@@ -37,38 +37,16 @@ class RealtimeSyncEngine {
       } else {
         // Fallback for legacy browsers without BroadcastChannel
         (window as any).addEventListener('storage', (e: StorageEvent) => {
-          if (e.key && e.newValue) {
-            if (e.key.includes('users')) {
-              try {
-                const users = JSON.parse(e.newValue);
-                this.notifyListeners({
-                  type: 'USERS_UPDATED',
-                  timestamp: Date.now(),
-                  senderId: 'storage_fallback',
-                  data: users,
-                });
-              } catch {}
-            } else if (e.key.includes('pinned_members')) {
-              try {
-                const pinned = JSON.parse(e.newValue);
-                this.notifyListeners({
-                  type: 'PINNED_UPDATED',
-                  timestamp: Date.now(),
-                  senderId: 'storage_fallback',
-                  data: pinned,
-                });
-              } catch {}
-            } else if (e.key.includes('site_content')) {
-              try {
-                const cms = JSON.parse(e.newValue);
-                this.notifyListeners({
-                  type: 'CMS_UPDATED',
-                  timestamp: Date.now(),
-                  senderId: 'storage_fallback',
-                  data: cms,
-                });
-              } catch {}
-            }
+          if (e.key && e.newValue && e.key.includes('site_content')) {
+            try {
+              const cms = JSON.parse(e.newValue);
+              this.notifyListeners({
+                type: 'CMS_UPDATED',
+                timestamp: Date.now(),
+                senderId: 'storage_fallback',
+                data: cms,
+              });
+            } catch {}
           }
         });
       }

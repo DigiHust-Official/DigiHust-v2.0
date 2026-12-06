@@ -19,7 +19,9 @@ import { realtimeSync } from '../lib/realtimeSync';
 import { isPreviewReadOnlySession } from '../lib/previewAccounts';
 import { validatePassword, GENERIC_RESET_MESSAGE, requestSupabasePasswordReset } from '../lib/passwordPolicy';
 import { createDebouncedStorageWriter } from '../lib/debouncedStorage';
-import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
+import { PUBLIC_LEAD_ASSIGNED_TO, SESSION_INACTIVITY_TIMEOUT_MS } from '../config/siteConfig';
+import { clearSensitiveBrowserStorage, scrubLegacySensitiveStorage } from '../lib/sessionStorageCleanup';
+import { createInactivityTimer } from '../lib/inactivityTimer';
 import {
   PREVIEW_STORAGE_KEY,
   getPreviewUserByTier,
@@ -226,11 +228,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured && !isPreviewMode);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Load initial state from local storage if available
-  const [users, setUsers] = useState<User[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_users`);
-    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_USERS : []);
-  });
+  // Private/PII datasets stay strictly in memory (SEC-013); never initialized from localStorage.
+  const [users, setUsers] = useState<User[]>(() => (DEV_SEED ? INITIAL_USERS : []));
 
   // SEC-001: session and currentUser come exclusively from Supabase Auth (never localStorage).
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
@@ -252,55 +251,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const [groups] = useState<Group[]>(INITIAL_GROUPS);
 
-  const [leads, setLeads] = useState<Lead[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_leads`);
-    return saved ? JSON.parse(saved) : INITIAL_LEADS;
-  });
+  const [leads, setLeads] = useState<Lead[]>(() => INITIAL_LEADS);
 
-  const [projects, setProjects] = useState<Project[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_projects`);
-    return saved ? JSON.parse(saved) : INITIAL_PROJECTS;
-  });
+  const [projects, setProjects] = useState<Project[]>(() => INITIAL_PROJECTS);
 
-  const [assignments, setAssignments] = useState<Assignment[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_assignments`);
-    return saved ? JSON.parse(saved) : INITIAL_ASSIGNMENTS;
-  });
+  const [assignments, setAssignments] = useState<Assignment[]>(() => INITIAL_ASSIGNMENTS);
 
-  const [certificates, setCertificates] = useState<Certificate[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_certificates`);
-    return saved ? JSON.parse(saved) : INITIAL_CERTIFICATES;
-  });
+  const [certificates, setCertificates] = useState<Certificate[]>(() => INITIAL_CERTIFICATES);
 
-  const [announcements, setAnnouncements] = useState<Announcement[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_announcements`);
-    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_ANNOUNCEMENTS : []);
-  });
+  const [announcements, setAnnouncements] = useState<Announcement[]>(() =>
+    DEV_SEED ? INITIAL_ANNOUNCEMENTS : []
+  );
 
-  const [payouts, setPayouts] = useState<Payout[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_payouts`);
-    return saved ? JSON.parse(saved) : INITIAL_PAYOUTS;
-  });
+  const [payouts, setPayouts] = useState<Payout[]>(() => INITIAL_PAYOUTS);
 
-  const [applicants, setApplicants] = useState<Applicant[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_applicants`);
-    return saved ? JSON.parse(saved) : INITIAL_APPLICANTS;
-  });
+  const [applicants, setApplicants] = useState<Applicant[]>(() => INITIAL_APPLICANTS);
 
-  const [settings, setSettings] = useState<GlobalAdminSettings>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_settings`);
-    return saved ? JSON.parse(saved) : INITIAL_SETTINGS;
-  });
+  const [settings, setSettings] = useState<GlobalAdminSettings>(() => INITIAL_SETTINGS);
 
   const [siteContent, setSiteContent] = useState<SiteContent>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_site_content`);
     return sanitizeSiteContent(saved ? JSON.parse(saved) : DEFAULT_SITE_CONTENT);
   });
 
-  const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_audit_logs`);
-    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_AUDIT_LOGS : []);
-  });
+  const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>(() =>
+    DEV_SEED ? INITIAL_AUDIT_LOGS : []
+  );
 
   // LOGIC-009: result of the last cloud fetch, so the portal can show "can't sync" + retry.
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(
@@ -333,20 +309,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [dismissToast]);
 
-  // ── CLOUD DATABASE INITIALIZATION & REAL-TIME MULTI-DEVICE SYNC ───────────
-  // Helper for safe storage write without crashing on quota exhaustion
-  const safeSetItem = (key: string, value: string) => {
-    try {
-      localStorage.setItem(key, value);
-    } catch (err) {
-      console.warn(`LocalStorage write error for ${key}:`, err);
-    }
-  };
-
-  // PERF-003: dataset caches are written debounced (serialized once per burst of changes)
-  // and flushed when the page is hidden or closed.
+  // PERF-003: public CMS cache is written debounced (serialized once per burst of changes)
+  // and flushed when the page is hidden or closed. Private datasets never write to localStorage.
   const cacheWriterRef = useRef(createDebouncedStorageWriter(500));
   const cacheWriter = cacheWriterRef.current;
+  const logoutRef = useRef<() => Promise<void>>(async () => {});
+
+  const resetPrivatePortalState = useCallback(() => {
+    cacheWriter.cancel();
+    setDbPreviewReadOnly(false);
+    setIsPreviewMode(false);
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    setUsers([]);
+    setLeads([]);
+    setProjects([]);
+    setAssignments([]);
+    setAnnouncements([]);
+    setPayouts([]);
+    setApplicants([]);
+    setAuditLogs([]);
+    setSettings(INITIAL_SETTINGS);
+  }, [cacheWriter]);
   useEffect(() => {
     const flushOnHide = () => {
       if (document.visibilityState === 'hidden') cacheWriter.flush();
@@ -385,6 +369,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         );
       } else if (payload.type === 'CMS_UPDATED' && payload.data) {
         setSiteContent((prev) => ({ ...prev, ...payload.data }));
+      } else if (payload.type === 'LOGOUT') {
+        clearSensitiveBrowserStorage();
+        resetPrivatePortalState();
+        setAuthLoading(false);
       }
     });
 
@@ -517,12 +505,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, [isAuthenticated, isPreviewMode]);
 
-  // SEC-001: Single source of truth for auth session & role via Supabase Auth
+  // SEC-001 / SEC-013: Single source of truth for auth session & cross-tab sign-out via Supabase Auth
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(`${LOCAL_STORAGE_KEY}_is_authenticated`);
-      localStorage.removeItem(`${LOCAL_STORAGE_KEY}_current_user`);
-    }
+    scrubLegacySensitiveStorage();
 
     if (isPreviewMode) {
       setAuthLoading(false);
@@ -538,12 +523,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     let active = true;
-    const resolveSession = async (session: { user?: { id: string } } | null) => {
+    const resolveSession = async (session: { user?: { id: string } } | null, clearStorageOnSignOut = false) => {
       const reqId = ++authReqIdRef.current;
       if (!session?.user?.id) {
         if (!active || reqId !== authReqIdRef.current) return;
-        setCurrentUser(null);
-        setIsAuthenticated(false);
+        if (clearStorageOnSignOut) {
+          clearSensitiveBrowserStorage();
+          resetPrivatePortalState();
+        } else {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+        }
         setAuthLoading(false);
         return;
       }
@@ -552,20 +542,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       if (!active || reqId !== authReqIdRef.current) return;
 
       if (!profile) {
-        await sb.auth.signOut();
+        await sb.auth.signOut().catch(() => {});
+        clearSensitiveBrowserStorage();
+        resetPrivatePortalState();
         if (!active || reqId !== authReqIdRef.current) return;
-        setCurrentUser(null);
-        setIsAuthenticated(false);
         setAuthError(fetchErr ? 'Unable to load account profile. Please try again.' : 'Account not set up, contact admin');
         setAuthLoading(false);
         return;
       }
 
       if (profile.status === 'suspended') {
-        await sb.auth.signOut();
+        await sb.auth.signOut().catch(() => {});
+        clearSensitiveBrowserStorage();
+        resetPrivatePortalState();
         if (!active || reqId !== authReqIdRef.current) return;
-        setCurrentUser(null);
-        setIsAuthenticated(false);
         setAuthError('This account has been suspended by Executive Management.');
         setAuthLoading(false);
         return;
@@ -579,25 +569,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
 
     sb.auth.getSession().then(({ data }) => {
-      resolveSession(data.session);
+      resolveSession(data.session, false);
     });
 
-    const { data: { subscription } } = sb.auth.onAuthStateChange((_event, session) => {
-      resolveSession(session);
+    const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session) {
+        resolveSession(null, true);
+        return;
+      }
+      resolveSession(session, false);
     });
 
     return () => {
       active = false;
       subscription.unsubscribe();
     };
-  }, [isPreviewMode]);
-
-  // Sync to LocalStorage (Offline Resilience; skipped during UI preview mode).
-  // SEC-001: never persist current_user or is_authenticated to localStorage.
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_users`, users);
-  }, [users, cacheWriter, isPreviewMode]);
+  }, [isPreviewMode, resetPrivatePortalState]);
 
   const retryCloudSync = useCallback(() => {
     if (!syncCloudDataRef.current) return;
@@ -605,55 +592,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     syncCloudDataRef.current();
   }, []);
 
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_leads`, leads);
-  }, [leads, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_projects`, projects);
-  }, [projects, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_assignments`, assignments);
-  }, [assignments, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_certificates`, certificates);
-  }, [certificates, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_announcements`, announcements);
-  }, [announcements, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_payouts`, payouts);
-  }, [payouts, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_applicants`, applicants);
-  }, [applicants, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_settings`, settings);
-  }, [settings, cacheWriter, isPreviewMode]);
-
+  // SEC-013: Only cache non-sensitive public CMS content locally (never users, leads, payouts, applicants, or audit logs).
   useEffect(() => {
     if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_site_content`, siteContent);
   }, [siteContent, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_audit_logs`, auditLogs);
-  }, [auditLogs, cacheWriter, isPreviewMode]);
 
   // PERF-003: latest CMS content, so CMS writes can be built outside state updaters without
   // ever persisting an older copy (which could roll back newer edits in the database).
@@ -777,107 +720,39 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
 
-  // Auto-logout after 30 minutes of inactivity (throttled ref, passive listeners)
-  const lastActiveRef = useRef<number>(Date.now());
+  // LOGIC-007: Single inactivity timer for authenticated portal sessions only.
   useEffect(() => {
-    if (!currentUser) return;
-
-    let timeoutId: any;
-    const resetTimer = () => {
-      const now = Date.now();
-      if (now - lastActiveRef.current < 1000) return;
-      lastActiveRef.current = now;
-
-      clearTimeout(timeoutId);
-      // 30 minutes = 30 * 60 * 1000 = 1800000 ms
-      timeoutId = setTimeout(() => {
-        logout();
-        showToast('You have been logged out due to inactivity.', 'info', 'Session Expired');
-      }, 1800000);
-    };
-
-    // Attach passive listeners
-    const opts = { passive: true };
-    window.addEventListener('mousemove', resetTimer, opts);
-    window.addEventListener('keypress', resetTimer, opts);
-    window.addEventListener('scroll', resetTimer, opts);
-    window.addEventListener('click', resetTimer, opts);
-
-    // Initial set
-    clearTimeout(timeoutId);
-    timeoutId = setTimeout(() => {
-      logout();
-      showToast('You have been logged out due to inactivity.', 'info', 'Session Expired');
-    }, 1800000);
-
+    if (!isAuthenticated || !currentUser) return;
+    const timer = createInactivityTimer({
+      timeoutMs: SESSION_INACTIVITY_TIMEOUT_MS,
+      onTimeout: () => {
+        void logoutRef.current().then(() => {
+          showToast('You have been logged out due to inactivity.', 'info', 'Session Expired');
+        });
+      },
+    });
     return () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('mousemove', resetTimer);
-      window.removeEventListener('keypress', resetTimer);
-      window.removeEventListener('scroll', resetTimer);
-      window.removeEventListener('click', resetTimer);
+      timer.stop();
     };
-  }, [currentUser]);
-
-
-
-  // Inactivity Timeout Logout (30 minutes - throttled ref, passive listeners)
-  const lastAuthActiveRef = useRef<number>(Date.now());
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    let timeoutId: number;
-    const TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
-
-    const resetTimer = () => {
-      const now = Date.now();
-      if (now - lastAuthActiveRef.current < 1000) return;
-      lastAuthActiveRef.current = now;
-
-      window.clearTimeout(timeoutId);
-      timeoutId = window.setTimeout(() => {
-        // Log out on timeout
-        setIsAuthenticated(false);
-        localStorage.setItem('digihust_portal_is_authenticated', JSON.stringify(false));
-        alert('You have been logged out due to 30 minutes of inactivity.');
-        window.location.href = '/portal/login';
-      }, TIMEOUT_MS);
-    };
-
-    // Initial set
-    window.clearTimeout(timeoutId);
-    timeoutId = window.setTimeout(() => {
-      setIsAuthenticated(false);
-      localStorage.setItem('digihust_portal_is_authenticated', JSON.stringify(false));
-      alert('You have been logged out due to 30 minutes of inactivity.');
-      window.location.href = '/portal/login';
-    }, TIMEOUT_MS);
-
-    const events = ['mousemove', 'mousedown', 'keypress', 'DOMMouseScroll', 'mousewheel', 'touchmove', 'MSPointerMove', 'scroll'];
-    events.forEach(e => window.addEventListener(e, resetTimer, { passive: true }));
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      events.forEach(e => window.removeEventListener(e, resetTimer));
-    };
-  }, [isAuthenticated]);
-
+  }, [isAuthenticated, currentUser, showToast]);
 
   const logout = async () => {
+    cacheWriter.cancel();
     if (isPreviewMode) {
       exitPreviewMode();
+      clearSensitiveBrowserStorage();
+      resetPrivatePortalState();
+      realtimeSync.broadcast('LOGOUT', null);
       return;
     }
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut().catch(() => {});
     }
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(`${LOCAL_STORAGE_KEY}_is_authenticated`);
-      localStorage.removeItem(`${LOCAL_STORAGE_KEY}_current_user`);
-    }
-    setCurrentUser(null);
-    setIsAuthenticated(false);
+    clearSensitiveBrowserStorage();
+    resetPrivatePortalState();
+    realtimeSync.broadcast('LOGOUT', null);
   };
+  logoutRef.current = logout;
 
   const changePassword = async (newPassword: string): Promise<{ success: boolean; error?: string }> => {
     const check = validatePassword(newPassword);
@@ -2267,8 +2142,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       persistSiteContent(newContent);
       realtimeSync.broadcast('CMS_UPDATED', newContent);
     }
-    // Also sync to localStorage as fast local cache
-    try { localStorage.setItem('digihust_pinned_members', JSON.stringify(pinnedIds)); } catch { }
   };
 
   // Applicant Actions

@@ -10,3 +10,9 @@ export const LAST_UPDATED_DISPLAY = 'October 12, 2026';
  * are assigned to in `leads.assigned_to`. `null` = unassigned.
  */
 export const PUBLIC_LEAD_ASSIGNED_TO: string | null = null;
+
+/**
+ * LOGIC-007: single inactivity timeout for authenticated portal sessions (30 minutes).
+ */
+export const SESSION_INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000;
+

@@ -769,24 +769,11 @@ export const dbService = {
     }
   },
 
-  // ── 8. Site Content (CMS) with Safety Snapshot ──
+  // ── 8. Site Content (CMS) ──
   async saveSiteContent(content: SiteContent): Promise<{ success: boolean; error?: string }> {
     if (previewReadOnlyMode) return { success: true };
     // Local/offline mode: nothing to persist remotely, not a failure.
     if (!isSupabaseConfigured || !supabase || !content) return { success: true };
-
-    // Safety Snapshot: store snapshot locally before writing to prevent irrecoverable loss
-    try {
-      const existingSnapshotsRaw = localStorage.getItem('digihust_cms_snapshots');
-      const snapshots: Array<{ timestamp: string; data: SiteContent }> = existingSnapshotsRaw
-        ? JSON.parse(existingSnapshotsRaw)
-        : [];
-      snapshots.unshift({ timestamp: new Date().toISOString(), data: content });
-      // Keep last 10 snapshots
-      localStorage.setItem('digihust_cms_snapshots', JSON.stringify(snapshots.slice(0, 10)));
-    } catch {
-      // LocalStorage non-blocking
-    }
 
     try {
       // supabase-js does not throw on RLS/permission errors; it returns { error }.
@@ -952,17 +939,7 @@ export const dbService = {
     const leadId = `lead-nl-${Date.now()}`;
     const timestamp = new Date().toISOString();
 
-    // 1. Immediate local cache fallback
-    try {
-      const local = JSON.parse(localStorage.getItem('digihust_newsletter_subscribers') || '[]');
-      if (!local.some((s: any) => s.email === cleanEmail)) {
-        local.unshift({ id: leadId, email: cleanEmail, created_at: timestamp });
-        localStorage.setItem('digihust_newsletter_subscribers', JSON.stringify(local));
-      }
-      localStorage.setItem('digihust_newsletter_subscribed', cleanEmail);
-    } catch {}
-
-    // 2. Persist to Supabase leads table (powers Portal Inbound Leads console)
+    // Persist to Supabase leads table (powers Portal Inbound Leads console)
     if (isSupabaseConfigured && supabase) {
       try {
         const leadPayload = {
@@ -1038,19 +1015,7 @@ export const dbService = {
       }
     }
 
-    // Merge with any offline/local cached subscribers
-    try {
-      const local = JSON.parse(localStorage.getItem('digihust_newsletter_subscribers') || '[]');
-      const combined = [...cloudList];
-      for (const item of local) {
-        if (!combined.some((c) => c.email.toLowerCase() === item.email.toLowerCase())) {
-          combined.push(item);
-        }
-      }
-      return combined.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    } catch {
-      return cloudList;
-    }
+    return cloudList.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   },
 
   // ── 15. Site Assets Upload to Supabase Storage ──
