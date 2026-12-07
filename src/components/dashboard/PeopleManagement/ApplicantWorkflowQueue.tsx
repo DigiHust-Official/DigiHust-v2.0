@@ -7,7 +7,7 @@ import { StatusText, Tag } from '../../portal/ui';
 export const ApplicantWorkflowQueue: React.FC = () => {
   const { applicants, groups, currentUser, approveApplicant, rejectApplicant, requestMoreInfoApplicant } = useApp();
 
-  const isManagement = currentUser.role === 'management';
+  const isManagement = currentUser?.role === 'management';
 
   const [filterTab, setFilterTab] = useState<'pending' | 'more_info_requested' | 'approved' | 'rejected' | 'all'>('pending');
   const [rejectModalAppId, setRejectModalAppId] = useState<string | null>(null);
@@ -20,8 +20,8 @@ export const ApplicantWorkflowQueue: React.FC = () => {
     return a.status === filterTab;
   });
 
-  const handleApprove = (id: string, preferredGroupId: GroupId, role: UserRole = 'freelancer') => {
-    approveApplicant(id, role, preferredGroupId);
+  const handleApprove = async (id: string, preferredGroupId: GroupId, role: UserRole = 'freelancer') => {
+    await approveApplicant(id, role, preferredGroupId);
   };
 
   const handleRejectSubmit = (e: React.FormEvent) => {

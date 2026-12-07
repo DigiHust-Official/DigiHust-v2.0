@@ -1,13 +1,22 @@
 import { Lead } from '../types';
 import { isPreviewReadOnlySession } from './previewAccounts';
+import { supabase } from './supabase';
 
-// SEC-012: notification emails and WhatsApp alerts are sent by api/* routes;
-// no provider IDs, keys or webhook URLs live in the browser bundle.
+// SEC-012 / SEC-001: notification emails and WhatsApp alerts are sent by api/* routes;
+// attach the Supabase Auth Bearer token when a session exists.
 async function postNotification(path: string, body: unknown): Promise<boolean> {
   try {
+    const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
     const res = await fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      headers,
       body: JSON.stringify(body),
     });
     if (!res.ok) return false;

@@ -1,5 +1,5 @@
 import { sendWhatsAppNotification, buildSafeLead } from '../server/whatsappNotifier.js';
-import { applyCors, checkCaller } from './_lib/auth.js';
+import { applyCors, requireUser } from './_lib/auth.js';
 
 // Simple in-memory rate limiter (per Vercel instance; use Upstash for distributed)
 const rateLimitMap = new Map();
@@ -33,10 +33,10 @@ export default async function handler(req, res) {
     return;
   }
 
-  // SEC-006: reject callers outside the Origin allowlist
-  const denied = checkCaller(req);
-  if (denied) {
-    res.status(denied.status).json({ success: false, error: denied.error });
+  // SEC-001: require verified Supabase Auth session
+  const auth = await requireUser(req);
+  if (auth.error) {
+    res.status(auth.error.status).json({ success: false, error: auth.error.message });
     return;
   }
 
@@ -54,10 +54,13 @@ export default async function handler(req, res) {
       try { leadData = JSON.parse(leadData); } catch (_) {}
     }
 
-    // SEC-006: strict schema; webhook URL, API key and recipients come from server env only
+    // SEC-006 / SEC-001: strict schema; test dispatches restricted to management
     const safe = buildSafeLead(leadData);
     if (!safe) {
       return res.status(400).json({ success: false, error: 'Missing or invalid fields: name, email.' });
+    }
+    if (safe.isTest && !['ceo', 'manager'].includes(auth.roleTier)) {
+      return res.status(403).json({ success: false, error: 'Forbidden' });
     }
 
     const result = await sendWhatsAppNotification(safe);

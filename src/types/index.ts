@@ -72,7 +72,6 @@ export interface User {
   passwordHash?: string;
   isCeoMaster?: boolean;
   delegatedPermissions?: string[];
-  temporaryPlainPassword?: string;
 }
 
 export interface Group {

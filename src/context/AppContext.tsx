@@ -13,13 +13,17 @@ import {
 } from '../services/mockData';
 import { getNextMemberId, syncIdCounter } from '../lib/memberIdGenerator';
 import { getUserRoleTier, PERMISSIONS } from '../lib/permissions';
-import { quickHashSync } from '../lib/crypto';
 import { dbService, setDbPreviewReadOnly } from '../lib/dbService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
-import { emailService } from '../lib/emailService';
+import { isPreviewReadOnlySession } from '../lib/previewAccounts';
+import { validatePassword, GENERIC_RESET_MESSAGE, requestSupabasePasswordReset } from '../lib/passwordPolicy';
+import { validateMemberEmail } from '../lib/memberEmail';
+import { createInvitedMember, bulkCreateInvitedMembers, BulkCreateMemberRowResult } from '../lib/adminMemberService';
 import { createDebouncedStorageWriter } from '../lib/debouncedStorage';
-import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
+import { PUBLIC_LEAD_ASSIGNED_TO, SESSION_INACTIVITY_TIMEOUT_MS } from '../config/siteConfig';
+import { clearSensitiveBrowserStorage, scrubLegacySensitiveStorage } from '../lib/sessionStorageCleanup';
+import { createInactivityTimer } from '../lib/inactivityTimer';
 import {
   PREVIEW_STORAGE_KEY,
   getPreviewUserByTier,
@@ -30,8 +34,10 @@ import { ToastContainer, ToastMessage } from '../components/common/ToastContaine
 interface AppContextType {
   // Auth & Session
   isAuthenticated: boolean;
+  authLoading: boolean;
+  authError: string | null;
   isPreviewMode: boolean;
-  currentUser: User;
+  currentUser: User | null;
   currentTier: UserRoleTier;
   users: User[];
   groups: Group[];
@@ -50,24 +56,20 @@ interface AppContextType {
   cloudSyncStatus: CloudSyncStatus;
   retryCloudSync: () => void;
 
-  // Real Auth Actions (Production Authenticator)
-  loginWithMemberId: (memberIdOrEmail: string, password?: string) => { success: boolean; error?: string };
-  loginWithSupabaseSession: (identifier: string) => { success: boolean; error?: string };
+  // Real Auth Actions (Supabase Auth)
+  loginWithEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   enterPreviewRole: (tier: UserRoleTier) => void;
   exitPreviewMode: () => void;
-  logout: () => void;
-  switchRole: (userId: string) => void;
-  changePassword: (newPassword: string) => { success: boolean; error?: string };
-  requestPasswordReset: (emailOrMemberId: string) => Promise<{ success: boolean; message: string; email?: string }>;
-  completePasswordResetWithOtp: (email: string, otp: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  logout: () => Promise<void>;
+  changePassword: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message: string }>;
 
   // Master CEO User & Security Governance Actions
   createUserAccount: (
-    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>,
-    initialPlainPassword?: string
-  ) => { success: boolean; newUser?: User; error?: string };
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ) => Promise<{ success: boolean; newUser?: User; error?: string }>;
   deleteUserAccount: (targetUserId: string, reason?: string) => { success: boolean; error?: string };
-  resetUserPasswordByCeo: (targetUserId: string, newPlainPassword: string) => { success: boolean; error?: string };
+  resetUserPasswordByCeo: (targetUserId: string) => Promise<{ success: boolean; error?: string }>;
   toggleUserAccountStatus: (targetUserId: string, reason: string) => { success: boolean; error?: string };
   updateUserRoleWithAuth: (targetUserId: string, newRoleTier: UserRoleTier, reason: string) => { success: boolean; error?: string };
   updateUserSquadWithAuth: (targetUserId: string, newGroupId?: GroupId) => { success: boolean; error?: string };
@@ -134,8 +136,16 @@ interface AppContextType {
   setUserSplitOverride: (userId: string, splitOverride?: SplitOverride) => void;
   reassignUserSquad: (userId: string, newGroupId?: GroupId) => void;
   changeUserRole: (userId: string, newRole: UserRole) => void;
-  quickInviteUser: (userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>) => User;
-  bulkImportMembers: (importedRows: Partial<User>[]) => { count: number; newUsers: User[] };
+  quickInviteUser: (
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ) => Promise<{ success: boolean; newUser?: User; error?: string }>;
+  bulkImportMembers: (importedRows: Partial<User>[]) => Promise<{
+    count: number;
+    skippedCount: number;
+    newUsers: User[];
+    results: BulkCreateMemberRowResult[];
+    error?: string;
+  }>;
   sendBatchCredentials: () => { count: number; memberNames: string[] };
 
   updateSiteContent: (section: keyof SiteContent | Partial<SiteContent>, data?: any) => void;
@@ -146,7 +156,7 @@ interface AppContextType {
 
   // Applicant Workflow Actions
   submitApplication: (applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>) => void;
-  approveApplicant: (applicantId: string, role?: UserRole, targetGroupId?: GroupId) => void;
+  approveApplicant: (applicantId: string, role?: UserRole, targetGroupId?: GroupId) => Promise<{ success: boolean; error?: string }>;
   rejectApplicant: (applicantId: string, reason?: string) => void;
   requestMoreInfoApplicant: (applicantId: string, followUpNotes?: string) => void;
 
@@ -224,21 +234,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return active;
   });
 
-  // Load initial state from local storage if available
-  const [users, setUsers] = useState<User[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_users`);
-    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_USERS : []);
-  });
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured && !isPreviewMode);
+  const [authError, setAuthError] = useState<string | null>(null);
 
-  const [currentUser, setCurrentUser] = useState<User>(() => {
+  // Private/PII datasets stay strictly in memory (SEC-013); never initialized from localStorage.
+  const [users, setUsers] = useState<User[]>(() => (DEV_SEED ? INITIAL_USERS : []));
+
+  // SEC-001: session and currentUser come exclusively from Supabase Auth (never localStorage).
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
     if (isLocalPreviewAllowed() && typeof window !== 'undefined') {
       const savedTier = window.sessionStorage.getItem(PREVIEW_STORAGE_KEY) as UserRoleTier | null;
       const previewUser = savedTier ? getPreviewUserByTier(savedTier) : null;
       if (previewUser) return previewUser;
     }
-    const savedUser = localStorage.getItem(`${LOCAL_STORAGE_KEY}_current_user`);
-    if (savedUser && savedUser !== 'undefined') return JSON.parse(savedUser);
-    return users.find(u => u.roleTier === 'ceo' || u.isCeoMaster) || users[0];
+    return null;
   });
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -246,67 +255,44 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const savedTier = window.sessionStorage.getItem(PREVIEW_STORAGE_KEY) as UserRoleTier | null;
       if (savedTier && getPreviewUserByTier(savedTier)) return true;
     }
-    const savedAuth = localStorage.getItem(`${LOCAL_STORAGE_KEY}_is_authenticated`);
-    return savedAuth ? JSON.parse(savedAuth) : false;
+    return false;
   });
 
   const [groups] = useState<Group[]>(INITIAL_GROUPS);
 
-  const [leads, setLeads] = useState<Lead[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_leads`);
-    return saved ? JSON.parse(saved) : INITIAL_LEADS;
-  });
+  const [leads, setLeads] = useState<Lead[]>(() => INITIAL_LEADS);
 
-  const [projects, setProjects] = useState<Project[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_projects`);
-    return saved ? JSON.parse(saved) : INITIAL_PROJECTS;
-  });
+  const [projects, setProjects] = useState<Project[]>(() => INITIAL_PROJECTS);
 
-  const [assignments, setAssignments] = useState<Assignment[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_assignments`);
-    return saved ? JSON.parse(saved) : INITIAL_ASSIGNMENTS;
-  });
+  const [assignments, setAssignments] = useState<Assignment[]>(() => INITIAL_ASSIGNMENTS);
 
-  const [certificates, setCertificates] = useState<Certificate[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_certificates`);
-    return saved ? JSON.parse(saved) : INITIAL_CERTIFICATES;
-  });
+  const [certificates, setCertificates] = useState<Certificate[]>(() => INITIAL_CERTIFICATES);
 
-  const [announcements, setAnnouncements] = useState<Announcement[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_announcements`);
-    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_ANNOUNCEMENTS : []);
-  });
+  const [announcements, setAnnouncements] = useState<Announcement[]>(() =>
+    DEV_SEED ? INITIAL_ANNOUNCEMENTS : []
+  );
 
-  const [payouts, setPayouts] = useState<Payout[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_payouts`);
-    return saved ? JSON.parse(saved) : INITIAL_PAYOUTS;
-  });
+  const [payouts, setPayouts] = useState<Payout[]>(() => INITIAL_PAYOUTS);
 
-  const [applicants, setApplicants] = useState<Applicant[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_applicants`);
-    return saved ? JSON.parse(saved) : INITIAL_APPLICANTS;
-  });
+  const [applicants, setApplicants] = useState<Applicant[]>(() => INITIAL_APPLICANTS);
 
-  const [settings, setSettings] = useState<GlobalAdminSettings>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_settings`);
-    return saved ? JSON.parse(saved) : INITIAL_SETTINGS;
-  });
+  const [settings, setSettings] = useState<GlobalAdminSettings>(() => INITIAL_SETTINGS);
 
   const [siteContent, setSiteContent] = useState<SiteContent>(() => {
     const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_site_content`);
     return sanitizeSiteContent(saved ? JSON.parse(saved) : DEFAULT_SITE_CONTENT);
   });
 
-  const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>(() => {
-    const saved = localStorage.getItem(`${LOCAL_STORAGE_KEY}_audit_logs`);
-    return saved ? JSON.parse(saved) : (DEV_SEED ? INITIAL_AUDIT_LOGS : []);
-  });
+  const [auditLogs, setAuditLogs] = useState<SecurityAuditLog[]>(() =>
+    DEV_SEED ? INITIAL_AUDIT_LOGS : []
+  );
 
   // LOGIC-009: result of the last cloud fetch, so the portal can show "can't sync" + retry.
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(
     isSupabaseConfigured ? 'syncing' : 'ok'
   );
-  const syncCloudDataRef = useRef<(() => Promise<void>) | null>(null);
+  const syncCloudDataRef = useRef<((authenticatedOverride?: boolean) => Promise<void>) | null>(null);
+  const authReqIdRef = useRef<number>(0);
 
   // ── GLOBAL CUSTOM TOAST NOTIFICATION SYSTEM ─────────────────────────────────
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -332,20 +318,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [dismissToast]);
 
-  // ── CLOUD DATABASE INITIALIZATION & REAL-TIME MULTI-DEVICE SYNC ───────────
-  // Helper for safe storage write without crashing on quota exhaustion
-  const safeSetItem = (key: string, value: string) => {
-    try {
-      localStorage.setItem(key, value);
-    } catch (err) {
-      console.warn(`LocalStorage write error for ${key}:`, err);
-    }
-  };
-
-  // PERF-003: dataset caches are written debounced (serialized once per burst of changes)
-  // and flushed when the page is hidden or closed.
+  // PERF-003: public CMS cache is written debounced (serialized once per burst of changes)
+  // and flushed when the page is hidden or closed. Private datasets never write to localStorage.
   const cacheWriterRef = useRef(createDebouncedStorageWriter(500));
   const cacheWriter = cacheWriterRef.current;
+  const logoutRef = useRef<() => Promise<void>>(async () => {});
+
+  const resetPrivatePortalState = useCallback(() => {
+    cacheWriter.cancel();
+    setDbPreviewReadOnly(false);
+    setIsPreviewMode(false);
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    setUsers([]);
+    setLeads([]);
+    setProjects([]);
+    setAssignments([]);
+    setAnnouncements([]);
+    setPayouts([]);
+    setApplicants([]);
+    setAuditLogs([]);
+    setSettings(INITIAL_SETTINGS);
+  }, [cacheWriter]);
   useEffect(() => {
     const flushOnHide = () => {
       if (document.visibilityState === 'hidden') cacheWriter.flush();
@@ -384,6 +378,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         );
       } else if (payload.type === 'CMS_UPDATED' && payload.data) {
         setSiteContent((prev) => ({ ...prev, ...payload.data }));
+      } else if (payload.type === 'LOGOUT') {
+        clearSensitiveBrowserStorage();
+        resetPrivatePortalState();
+        setAuthLoading(false);
       }
     });
 
@@ -393,10 +391,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     //       that would resurrect deleted members and override real cloud changes.
     // LOGIC-009: a table that loaded replaces state even when empty; a table that
     // failed keeps the local cache and marks the sync as failed (retry in the portal).
-    const syncCloudData = async () => {
+    const syncCloudData = async (authenticatedOverride?: boolean) => {
       if (!isSupabaseConfigured || !supabase) return;
       try {
-        const cloudData = await dbService.fetchInitialData();
+        const cloudData = await dbService.fetchInitialData(
+          authenticatedOverride !== undefined ? { authenticated: authenticatedOverride } : undefined
+        );
         if (!cloudData) {
           setCloudSyncStatus('error');
           return;
@@ -486,45 +486,114 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
     syncCloudDataRef.current = syncCloudData;
 
-    // Initial mount sync
+    // Initial mount sync (public-only if logged out)
     syncCloudData();
-
-    // Supabase Real-Time Channel for instant multi-device synchronization
-    let channel: any = null;
-    if (isSupabaseConfigured && supabase) {
-      channel = supabase
-        .channel('app-db-realtime-changes')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public' },
-          () => {
-            syncCloudData();
-          }
-        )
-        .subscribe();
-    }
 
     return () => {
       unsubscribeMesh();
-      if (channel && supabase) {
-        supabase.removeChannel(channel);
-      }
     };
   }, []);
 
-  // Sync to LocalStorage (Offline Resilience; skipped during UI preview mode). PERF-003: datasets are written debounced;
-  // the small auth keys (current user, is_authenticated) are still written immediately.
+  // Subscribe to Supabase Realtime only when authenticated (SEC-001)
   useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_users`, users);
-  }, [users, cacheWriter, isPreviewMode]);
+    const sb = supabase;
+    if (!isSupabaseConfigured || !sb || !isAuthenticated || isPreviewMode) return;
+    const channel = sb
+      .channel('app-db-realtime-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public' },
+        () => {
+          syncCloudDataRef.current?.(true);
+        }
+      )
+      .subscribe();
 
+    return () => {
+      sb.removeChannel(channel);
+    };
+  }, [isAuthenticated, isPreviewMode]);
+
+  // SEC-001 / SEC-013: Single source of truth for auth session & cross-tab sign-out via Supabase Auth
   useEffect(() => {
-    if (isPreviewMode) return;
-    // LOGIC-009: with no seed users, currentUser can be undefined before login.
-    if (!currentUser) return;
-    safeSetItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(currentUser));
-  }, [currentUser, isPreviewMode]);
+    scrubLegacySensitiveStorage();
+
+    if (isPreviewMode) {
+      setAuthLoading(false);
+      return;
+    }
+
+    const sb = supabase;
+    if (!isSupabaseConfigured || !sb) {
+      setCurrentUser(null);
+      setIsAuthenticated(false);
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+    const resolveSession = async (session: { user?: { id: string } } | null, clearStorageOnSignOut = false) => {
+      const reqId = ++authReqIdRef.current;
+      if (!session?.user?.id) {
+        if (!active || reqId !== authReqIdRef.current) return;
+        if (clearStorageOnSignOut) {
+          clearSensitiveBrowserStorage();
+          resetPrivatePortalState();
+        } else {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+        }
+        setAuthLoading(false);
+        return;
+      }
+
+      const { user: profile, error: fetchErr } = await dbService.fetchUserByAuthId(session.user.id);
+      if (!active || reqId !== authReqIdRef.current) return;
+
+      if (!profile) {
+        await sb.auth.signOut().catch(() => {});
+        clearSensitiveBrowserStorage();
+        resetPrivatePortalState();
+        if (!active || reqId !== authReqIdRef.current) return;
+        setAuthError(fetchErr ? 'Unable to load account profile. Please try again.' : 'Account not set up, contact admin');
+        setAuthLoading(false);
+        return;
+      }
+
+      if (profile.status === 'suspended') {
+        await sb.auth.signOut().catch(() => {});
+        clearSensitiveBrowserStorage();
+        resetPrivatePortalState();
+        if (!active || reqId !== authReqIdRef.current) return;
+        setAuthError('This account has been suspended by Executive Management.');
+        setAuthLoading(false);
+        return;
+      }
+
+      setAuthError(null);
+      setCurrentUser(profile);
+      setIsAuthenticated(true);
+      setAuthLoading(false);
+      syncCloudDataRef.current?.(true);
+    };
+
+    sb.auth.getSession().then(({ data }) => {
+      resolveSession(data.session, false);
+    });
+
+    const { data: { subscription } } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session) {
+        resolveSession(null, true);
+        return;
+      }
+      resolveSession(session, false);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [isPreviewMode, resetPrivatePortalState]);
 
   const retryCloudSync = useCallback(() => {
     if (!syncCloudDataRef.current) return;
@@ -532,60 +601,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     syncCloudDataRef.current();
   }, []);
 
-  useEffect(() => {
-    if (isPreviewMode) return;
-    safeSetItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(isAuthenticated));
-  }, [isAuthenticated, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_leads`, leads);
-  }, [leads, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_projects`, projects);
-  }, [projects, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_assignments`, assignments);
-  }, [assignments, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_certificates`, certificates);
-  }, [certificates, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_announcements`, announcements);
-  }, [announcements, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_payouts`, payouts);
-  }, [payouts, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_applicants`, applicants);
-  }, [applicants, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_settings`, settings);
-  }, [settings, cacheWriter, isPreviewMode]);
-
+  // SEC-013: Only cache non-sensitive public CMS content locally (never users, leads, payouts, applicants, or audit logs).
   useEffect(() => {
     if (isPreviewMode) return;
     cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_site_content`, siteContent);
   }, [siteContent, cacheWriter, isPreviewMode]);
-
-  useEffect(() => {
-    if (isPreviewMode) return;
-    cacheWriter.schedule(`${LOCAL_STORAGE_KEY}_audit_logs`, auditLogs);
-  }, [auditLogs, cacheWriter, isPreviewMode]);
 
   // PERF-003: latest CMS content, so CMS writes can be built outside state updaters without
   // ever persisting an older copy (which could roll back newer edits in the database).
@@ -636,79 +656,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return true;
   };
 
-  const loginWithMemberId = (identifier: string, password?: string): { success: boolean; error?: string } => {
-    const cleanId = identifier.trim().toLowerCase();
-
-    // 1. Strict search: Match ONLY current database memberId or email (no legacy aliases or backdoors)
-    const foundUser = users.find(u =>
-      u.memberId?.trim().toLowerCase() === cleanId ||
-      u.email?.trim().toLowerCase() === cleanId
-    );
-
-    if (!foundUser) {
-      return { success: false, error: 'No registered DigiHust account found with this Member ID or Email.' };
+  const loginWithEmail = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      return { success: false, error: 'Please enter your registered email address.' };
     }
-
-    if (foundUser.status === 'suspended') {
-      return { success: false, error: 'This account has been suspended by Executive Management.' };
-    }
-
-    // 2. Strict Password Verification (Individual user password only - no backdoors)
     if (!password) {
       return { success: false, error: 'Password is required to authenticate.' };
     }
-
-    if (!foundUser.passwordHash) {
-      return {
-        success: false,
-        error: 'No password is set for this account. Please use "Forgot Password" to verify your identity and set a secure password.'
-      };
+    if (!isSupabaseConfigured || !supabase) {
+      return { success: false, error: 'Authentication service is not configured.' };
     }
 
-    const computedHash = quickHashSync(password);
-    if (computedHash !== foundUser.passwordHash) {
-      return { success: false, error: 'Incorrect credentials. Please verify your credentials and try again.' };
+    setAuthError(null);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+
+    if (error || !data?.session?.user) {
+      return { success: false, error: 'Email or password is incorrect.' };
     }
 
-    const updatedUser = { ...foundUser };
+    const { user: profile, error: fetchErr } = await dbService.fetchUserByAuthId(data.session.user.id);
+    if (!profile) {
+      await supabase.auth.signOut();
+      const msg = fetchErr ? 'Unable to load account profile. Please try again.' : 'Account not set up, contact admin';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    if (profile.status === 'suspended') {
+      await supabase.auth.signOut();
+      const msg = 'This account has been suspended by Executive Management.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
 
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
     }
     setDbPreviewReadOnly(false);
     setIsPreviewMode(false);
-    setCurrentUser(updatedUser);
+    setAuthError(null);
+    setCurrentUser(profile);
     setIsAuthenticated(true);
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(true));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(updatedUser));
-    return { success: true };
-  };
-
-  const loginWithSupabaseSession = (identifier: string): { success: boolean; error?: string } => {
-    const cleanId = identifier.trim().toLowerCase();
-    const foundUser = users.find(u =>
-      u.memberId?.trim().toLowerCase() === cleanId ||
-      u.email?.trim().toLowerCase() === cleanId
-    );
-
-    if (!foundUser) {
-      return { success: false, error: 'User profile not found in directory.' };
-    }
-
-    if (foundUser.status === 'suspended') {
-      return { success: false, error: 'This account has been suspended by Executive Management.' };
-    }
-
-    const updatedUser = { ...foundUser };
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
-    }
-    setDbPreviewReadOnly(false);
-    setIsPreviewMode(false);
-    setCurrentUser(updatedUser);
-    setIsAuthenticated(true);
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(true));
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(updatedUser));
+    syncCloudDataRef.current?.(true);
     return { success: true };
   };
 
@@ -732,266 +725,128 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setDbPreviewReadOnly(false);
     setIsPreviewMode(false);
     setIsAuthenticated(false);
-    const savedUser = localStorage.getItem(`${LOCAL_STORAGE_KEY}_current_user`);
-    if (savedUser) {
-      try {
-        setCurrentUser(JSON.parse(savedUser));
-        return;
-      } catch {}
-    }
-    setCurrentUser(users.find(u => u.roleTier === 'ceo' || u.isCeoMaster) || users[0]);
+    setCurrentUser(null);
   };
 
 
-  // Auto-logout after 30 minutes of inactivity (throttled ref, passive listeners)
-  const lastActiveRef = useRef<number>(Date.now());
+  // LOGIC-007: Single inactivity timer for authenticated portal sessions only.
   useEffect(() => {
-    if (!currentUser) return;
-
-    let timeoutId: any;
-    const resetTimer = () => {
-      const now = Date.now();
-      if (now - lastActiveRef.current < 1000) return;
-      lastActiveRef.current = now;
-
-      clearTimeout(timeoutId);
-      // 30 minutes = 30 * 60 * 1000 = 1800000 ms
-      timeoutId = setTimeout(() => {
-        logout();
-        showToast('You have been logged out due to inactivity.', 'info', 'Session Expired');
-      }, 1800000);
-    };
-
-    // Attach passive listeners
-    const opts = { passive: true };
-    window.addEventListener('mousemove', resetTimer, opts);
-    window.addEventListener('keypress', resetTimer, opts);
-    window.addEventListener('scroll', resetTimer, opts);
-    window.addEventListener('click', resetTimer, opts);
-
-    // Initial set
-    clearTimeout(timeoutId);
-    timeoutId = setTimeout(() => {
-      logout();
-      showToast('You have been logged out due to inactivity.', 'info', 'Session Expired');
-    }, 1800000);
-
+    if (!isAuthenticated || !currentUser) return;
+    const timer = createInactivityTimer({
+      timeoutMs: SESSION_INACTIVITY_TIMEOUT_MS,
+      onTimeout: () => {
+        void logoutRef.current().then(() => {
+          showToast('You have been logged out due to inactivity.', 'info', 'Session Expired');
+        });
+      },
+    });
     return () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('mousemove', resetTimer);
-      window.removeEventListener('keypress', resetTimer);
-      window.removeEventListener('scroll', resetTimer);
-      window.removeEventListener('click', resetTimer);
+      timer.stop();
     };
-  }, [currentUser]);
+  }, [isAuthenticated, currentUser, showToast]);
 
-
-
-  // Inactivity Timeout Logout (30 minutes - throttled ref, passive listeners)
-  const lastAuthActiveRef = useRef<number>(Date.now());
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    let timeoutId: number;
-    const TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
-
-    const resetTimer = () => {
-      const now = Date.now();
-      if (now - lastAuthActiveRef.current < 1000) return;
-      lastAuthActiveRef.current = now;
-
-      window.clearTimeout(timeoutId);
-      timeoutId = window.setTimeout(() => {
-        // Log out on timeout
-        setIsAuthenticated(false);
-        localStorage.setItem('digihust_portal_is_authenticated', JSON.stringify(false));
-        alert('You have been logged out due to 30 minutes of inactivity.');
-        window.location.href = '/portal/login';
-      }, TIMEOUT_MS);
-    };
-
-    // Initial set
-    window.clearTimeout(timeoutId);
-    timeoutId = window.setTimeout(() => {
-      setIsAuthenticated(false);
-      localStorage.setItem('digihust_portal_is_authenticated', JSON.stringify(false));
-      alert('You have been logged out due to 30 minutes of inactivity.');
-      window.location.href = '/portal/login';
-    }, TIMEOUT_MS);
-
-    const events = ['mousemove', 'mousedown', 'keypress', 'DOMMouseScroll', 'mousewheel', 'touchmove', 'MSPointerMove', 'scroll'];
-    events.forEach(e => window.addEventListener(e, resetTimer, { passive: true }));
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      events.forEach(e => window.removeEventListener(e, resetTimer));
-    };
-  }, [isAuthenticated]);
-
-
-  const logout = () => {
+  const logout = async () => {
+    cacheWriter.cancel();
     if (isPreviewMode) {
       exitPreviewMode();
+      clearSensitiveBrowserStorage();
+      resetPrivatePortalState();
+      realtimeSync.broadcast('LOGOUT', null);
       return;
     }
-    setIsAuthenticated(false);
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_is_authenticated`, JSON.stringify(false));
-  };
-
-  const switchRole = (userId: string) => {
-    const target = users.find(u => u.id === userId);
-    if (target) {
-      setCurrentUser(target);
-      localStorage.setItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(target));
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut().catch(() => {});
     }
+    clearSensitiveBrowserStorage();
+    resetPrivatePortalState();
+    realtimeSync.broadcast('LOGOUT', null);
   };
+  logoutRef.current = logout;
 
-  const changePassword = (newPassword: string): { success: boolean; error?: string } => {
-    if (!newPassword || newPassword.length < 6) {
-      return { success: false, error: 'Password must be at least 6 characters.' };
+  const changePassword = async (newPassword: string): Promise<{ success: boolean; error?: string }> => {
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      return { success: false, error: check.error || 'Invalid password.' };
     }
-    const newHash = quickHashSync(newPassword);
-    const updatedUser = { ...currentUser, passwordHash: newHash, forcePasswordChange: false };
+    if (!isSupabaseConfigured || !supabase || !currentUser) {
+      return { success: false, error: 'No active authenticated session.' };
+    }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { success: false, error: error.message || 'Failed to update password.' };
+    }
+    const updatedUser = { ...currentUser, forcePasswordChange: false };
     setUsers(prev => prev.map(u => u.id === currentUser.id ? updatedUser : u));
     setCurrentUser(updatedUser);
     dbService.upsertUser(updatedUser);
     return { success: true };
   };
 
-  const requestPasswordReset = async (emailOrMemberId: string): Promise<{ success: boolean; message: string; email?: string }> => {
-    const clean = emailOrMemberId.trim().toLowerCase();
-    const foundUser = users.find(u =>
-      u.email?.trim().toLowerCase() === clean ||
-      u.memberId?.trim().toLowerCase() === clean
-    );
-
-    if (!foundUser || !foundUser.email) {
-      return {
-        success: false,
-        message: 'No active DigiHust account found with this email address or Member ID.'
-      };
-    }
-
-    // 1. Generate and store OTP in Supabase cloud
-    const otpRes = await dbService.createPasswordResetOtp(foundUser.email, foundUser.name);
-    if (!otpRes.success || !otpRes.otp) {
-      return {
-        success: false,
-        message: otpRes.error || 'Failed to generate security reset code. Please try again.'
-      };
-    }
-
-    // 2. Dispatch real recovery email via configured Supabase SMTP
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://digihust.com';
-        await supabase.auth.resetPasswordForEmail(foundUser.email, {
-          redirectTo: `${origin}/portal/login#type=recovery`
-        });
-      } catch (err) {
-        console.warn('[Supabase Auth] SMTP dispatch info:', err);
+  const requestPasswordReset = async (email: string): Promise<{ success: boolean; message: string }> => {
+    if (isPreviewReadOnlySession() || isPreviewMode) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { success: false, message: 'Please enter a valid email address.' };
       }
+      return {
+        success: true,
+        message: GENERIC_RESET_MESSAGE
+      };
     }
 
-    // 3. Dispatch backup email service
-    await emailService.sendPasswordResetEmail(foundUser.email, foundUser.name, otpRes.otp);
-
-    return {
-      success: true,
-      email: foundUser.email,
-      message: `A secure password reset email has been dispatched to ${foundUser.email}. Please check your inbox (and spam folder) for the reset link or 6-digit code.`
-    };
-  };
-
-  const completePasswordResetWithOtp = async (email: string, otp: string, newPassword: string): Promise<{ success: boolean; error?: string }> => {
-    if (!newPassword || newPassword.length < 6) {
-      return { success: false, error: 'New password must be at least 6 characters.' };
-    }
-
-    const cleanEmail = email.trim().toLowerCase();
-    const newHash = quickHashSync(newPassword);
-
-    const resetRes = await dbService.verifyAndResetPassword(cleanEmail, otp, newHash);
-    if (!resetRes.success) {
-      return { success: false, error: resetRes.error || 'Password reset failed.' };
-    }
-
-    // Update in React state
-    setUsers(prev => prev.map(u => u.email.toLowerCase() === cleanEmail ? { ...u, passwordHash: newHash, forcePasswordChange: false } : u));
-
-    if (currentUser && currentUser.email.toLowerCase() === cleanEmail) {
-      const updatedUser = { ...currentUser, passwordHash: newHash, forcePasswordChange: false };
-      setCurrentUser(updatedUser);
-      safeSetItem(`${LOCAL_STORAGE_KEY}_current_user`, JSON.stringify(updatedUser));
-    }
-
-    showToast(`Password for ${cleanEmail} has been reset successfully!`, 'success', 'Password Updated');
-    return { success: true };
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.digihust.tech';
+    return requestSupabasePasswordReset(isSupabaseConfigured ? supabase : null, email, `${origin}/reset-password`);
   };
 
   // ── CEO MASTER USER & SECURITY GOVERNANCE ─────────────────────────────────
 
-  const createUserAccount = (
-    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>,
-    initialPlainPassword?: string
-  ): { success: boolean; newUser?: User; error?: string } => {
-    if (!PERMISSIONS.canCreateUserAccount(currentTier) && currentUser.role !== 'management') {
+  const createUserAccount = async (
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ): Promise<{ success: boolean; newUser?: User; error?: string }> => {
+    if (!currentUser || (!PERMISSIONS.canCreateUserAccount(currentTier) && currentUser.role !== 'management')) {
       return { success: false, error: 'Access Denied: Only CEO Master or Management authority can create user accounts.' };
     }
+    if (isPreviewMode) {
+      return { success: false, error: 'Disabled in UI Preview Mode (read-only backend).' };
+    }
 
-    const { memberId } = getNextMemberId(userData.joinYear, users);
-    const plainPwd = initialPlainPassword || `DigiHust@${Math.random().toString(36).substring(2, 7)}`;
-    const passwordHash = quickHashSync(plainPwd);
+    const emailCheck = validateMemberEmail(userData.email || '');
+    if (!emailCheck.valid) {
+      return { success: false, error: emailCheck.error };
+    }
 
-    const newUser: User = {
-      ...userData,
-      id: `usr-${Date.now()}`,
-      memberId,
-      passwordHash,
-      temporaryPlainPassword: plainPwd,
-      completedProjectsCount: 0,
-      totalEarnings: 0,
-      rating: 5.0,
-      credentialsSentAt: null,
-      forcePasswordChange: true,
-      statusHistory: [
-        {
-          timestamp: new Date().toISOString(),
-          from: 'pending_onboarding',
-          to: userData.status,
-          reason: 'Created by Management',
-          changedBy: currentUser.name
-        }
-      ],
-      notes: [],
-      documents: []
-    };
+    const res = await createInvitedMember({
+      name: userData.name,
+      email: emailCheck.email,
+      role: userData.role,
+      roleTier: userData.roleTier,
+      groupId: userData.groupId,
+      title: userData.title,
+      phone: userData.phone,
+      bio: userData.bio,
+      specialties: userData.specialties,
+      avatarUrl: userData.avatarUrl,
+      status: userData.status,
+      joinYear: userData.joinYear,
+    });
 
-    setUsers(prev => [newUser, ...prev]);
-    realtimeSync.broadcast('USERS_UPDATED', [newUser, ...users]);
-    dbService.upsertUser(newUser);
+    if (!res.success || !res.user) {
+      return { success: false, error: res.error || 'Failed to invite member.' };
+    }
 
-    // Record Security Audit Log
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
-      actorRole: currentTier,
-      action: 'ACCOUNT_CREATED',
-      targetId: newUser.id,
-      targetName: newUser.name,
-      details: `Created new ${newUser.roleTier} account for ${newUser.name} with Member ID ${newUser.memberId}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    const createdUser = res.user;
+    setUsers(prev => {
+      const nextUsers = [createdUser, ...prev];
+      realtimeSync.broadcast('USERS_UPDATED', nextUsers);
+      return nextUsers;
+    });
 
-    showToast(`Created account for ${newUser.name} (${newUser.memberId}).`, 'success', 'Account Created');
-    return { success: true, newUser };
+    showToast(`Invitation sent to ${createdUser.email} (${createdUser.memberId}).`, 'success', 'Member Invited');
+    return { success: true, newUser: createdUser };
   };
 
   const deleteUserAccount = (targetUserId: string, reason: string = 'Account removed by Management'): { success: boolean; error?: string } => {
-    if (!PERMISSIONS.canDeleteUserAccount(currentTier) && currentUser.role !== 'management') {
+    if (!currentUser || (!PERMISSIONS.canDeleteUserAccount(currentTier) && currentUser.role !== 'management')) {
       return { success: false, error: 'Access Denied: Only CEO Master or Management authority can remove user accounts.' };
     }
 
@@ -1037,18 +892,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true };
   };
 
-  const resetUserPasswordByCeo = (targetUserId: string, newPlainPassword: string): { success: boolean; error?: string } => {
-    if (!PERMISSIONS.canResetAnyPassword(currentTier)) {
+  const resetUserPasswordByCeo = async (targetUserId: string): Promise<{ success: boolean; error?: string }> => {
+    if (!currentUser || !PERMISSIONS.canResetAnyPassword(currentTier)) {
       return { success: false, error: 'Access Denied: Only CEO Master authority can reset user credentials.' };
     }
 
     const targetUser = users.find(u => u.id === targetUserId);
     if (!targetUser) return { success: false, error: 'User not found.' };
 
-    const newHash = quickHashSync(newPlainPassword);
-    const updatedUser = { ...targetUser, passwordHash: newHash, forcePasswordChange: true };
-    setUsers(prev => prev.map(u => u.id === targetUserId ? updatedUser : u));
-    dbService.upsertUser(updatedUser);
+    const emailCheck = validateMemberEmail(targetUser.email || '');
+    if (!emailCheck.valid) {
+      return { success: false, error: 'Member does not have a valid email address for password recovery.' };
+    }
+
+    const resetRes = await requestPasswordReset(emailCheck.email);
+    if (!resetRes.success) {
+      return { success: false, error: resetRes.message };
+    }
 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
@@ -1059,7 +919,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       action: 'PASSWORD_RESET',
       targetId: targetUser.id,
       targetName: targetUser.name,
-      details: `CEO reset password for ${targetUser.name} (${targetUser.memberId}).`
+      details: `CEO dispatched Supabase password recovery email for ${targetUser.name} (${targetUser.memberId}).`
     };
     setAuditLogs(prev => [auditEntry, ...prev]);
     dbService.insertAuditLog(auditEntry);
@@ -1083,8 +943,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: newStatus === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'ROLE_MODIFIED',
       targetId: targetUser.id,
@@ -1112,8 +972,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'PERMISSIONS_UPDATED',
       targetId: targetUserId,
@@ -1325,8 +1185,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: `del-${Date.now()}`,
       title,
       linkUrl,
-      submittedByUserId: currentUser.id,
-      submittedByUserName: currentUser.name,
+      submittedByUserId: currentUser?.id || '',
+      submittedByUserName: currentUser?.name || 'System',
       submittedAt: new Date().toISOString(),
       status: 'pending',
       notes
@@ -1343,10 +1203,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const addComment = (projectId: string, text: string) => {
     const newComment: Comment = {
       id: `c-${Date.now()}`,
-      userId: currentUser.id,
-      userName: currentUser.name,
-      userAvatar: currentUser.avatarUrl,
-      userRole: currentUser.roleTier || currentUser.role,
+      userId: currentUser?.id || '',
+      userName: currentUser?.name || 'System',
+      userAvatar: currentUser?.avatarUrl,
+      userRole: currentUser?.roleTier || currentUser?.role || 'member',
       text,
       timestamp: new Date().toISOString()
     };
@@ -1378,7 +1238,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: `pay-${Date.now()}-mgmt`,
       projectId: project.id,
       projectTitle: project.title,
-      userId: currentUser.id,
+      userId: currentUser?.id || '',
       userName: 'DigiHust Operations',
       userRole: 'management',
       groupName: 'Platform Reserve',
@@ -1510,8 +1370,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       id: `del-${Date.now()}`,
       title,
       linkUrl,
-      submittedByUserId: currentUser.id,
-      submittedByUserName: currentUser.name,
+      submittedByUserId: currentUser?.id || '',
+      submittedByUserName: currentUser?.name || 'System',
       submittedAt: new Date().toISOString(),
       status: 'pending',
       notes
@@ -1522,10 +1382,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const addAssignmentComment = (assignmentId: string, text: string) => {
     const newComment: Comment = {
       id: `c-${Date.now()}`,
-      userId: currentUser.id,
-      userName: currentUser.name,
-      userAvatar: currentUser.avatarUrl,
-      userRole: currentUser.roleTier || currentUser.role,
+      userId: currentUser?.id || '',
+      userName: currentUser?.name || 'System',
+      userAvatar: currentUser?.avatarUrl,
+      userRole: currentUser?.roleTier || currentUser?.role || 'member',
       text,
       timestamp: new Date().toISOString()
     };
@@ -1580,8 +1440,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Created new certificate template: ${newTpl.name}`
@@ -1630,7 +1490,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'valid',
       clientName: overrides?.clientName || 'DigiHust Engineering Squad Core',
       projectDetails: overrides?.projectDetails || 'Assigned to enterprise trial milestones and client deliverables under managed SLA standards.',
-      issuedBy: `${currentUser.name}, ${currentUser.roleTier?.toUpperCase() || 'Management'}`,
+      issuedBy: `${currentUser?.name || 'Management'}, ${currentUser?.roleTier?.toUpperCase() || 'Management'}`,
       qrCodeUrl: `/verify/${uuidToken}`,
       durationText: overrides?.durationText || template?.defaultDuration || '45 Days (Remote)',
       stipendTerms: overrides?.stipendTerms || template?.revenueClause,
@@ -1652,8 +1512,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CERTIFICATE_ISSUED',
       targetId: newCert.memberId,
@@ -1682,8 +1542,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CERTIFICATE_ISSUED',
       targetId: certData.memberId,
@@ -1712,8 +1572,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const auditEntry: SecurityAuditLog = {
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString(),
-        actorId: currentUser.id,
-        actorName: currentUser.name,
+        actorId: currentUser?.id || '',
+        actorName: currentUser?.name || 'System',
         actorRole: currentTier,
         action: 'CERTIFICATE_REVOKED',
         targetId: cert.memberId,
@@ -1762,7 +1622,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       notes: data.notes,
       clientName: 'DigiHust Operations & Client Delivery Core',
       projectDetails: 'Official credential document verified by DigiHust Executive Management.',
-      issuedBy: `${currentUser.name}, ${currentUser.roleTier?.toUpperCase() || 'Management'}`,
+      issuedBy: `${currentUser?.name || 'Management'}, ${currentUser?.roleTier?.toUpperCase() || 'Management'}`,
       qrCodeUrl: `/verify/${uuidToken}`
     };
 
@@ -1772,8 +1632,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CERTIFICATE_ISSUED',
       targetId: newDoc.memberId,
@@ -1799,8 +1659,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const auditEntry: SecurityAuditLog = {
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString(),
-        actorId: currentUser.id,
-        actorName: currentUser.name,
+        actorId: currentUser?.id || '',
+        actorName: currentUser?.name || 'System',
         actorRole: currentTier,
         action: isLocked ? 'CERTIFICATE_REVOKED' : 'CMS_UPDATED',
         targetId: cert.memberId,
@@ -1821,8 +1681,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const auditEntry: SecurityAuditLog = {
         id: `audit-${Date.now()}`,
         timestamp: new Date().toISOString(),
-        actorId: currentUser.id,
-        actorName: currentUser.name,
+        actorId: currentUser?.id || '',
+        actorName: currentUser?.name || 'System',
         actorRole: currentTier,
         action: 'CMS_UPDATED',
         targetId: cert.memberId,
@@ -1858,9 +1718,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newAnnouncement: Announcement = {
       ...announcementData,
       id: `ann-${Date.now()}`,
-      postedBy: currentUser.id,
-      postedByName: currentUser.name,
-      postedByRole: currentUser.roleTier || (currentUser.role === 'management' ? 'ceo' : 'group_leader'),
+      postedBy: currentUser?.id || '',
+      postedByName: currentUser?.name || 'Management',
+      postedByRole: currentUser?.roleTier || (currentUser?.role === 'management' ? 'ceo' : 'group_leader'),
       postedAt: new Date().toISOString()
     };
     setAnnouncements(prev => [newAnnouncement, ...prev]);
@@ -1878,21 +1738,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     userId: string,
     updates: Partial<User>
   ): Promise<{ success: boolean; error?: string }> => {
+    let normalizedUpdates = updates;
+    if (updates.email !== undefined) {
+      const emailCheck = validateMemberEmail(updates.email);
+      if (!emailCheck.valid) {
+        return { success: false, error: emailCheck.error || 'Please enter a valid email address.' };
+      }
+      normalizedUpdates = { ...updates, email: emailCheck.email };
+    }
+
     // Build the saved row outside the state updater (updaters must stay side-effect free)
     const base = users.find(u => u.id === userId) || (currentUser?.id === userId ? currentUser : undefined);
 
-    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...updates } : u)));
-    realtimeSync.broadcast('USERS_UPDATED', users.map(u => (u.id === userId ? { ...u, ...updates } : u)));
+    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, ...normalizedUpdates } : u)));
+    realtimeSync.broadcast('USERS_UPDATED', users.map(u => (u.id === userId ? { ...u, ...normalizedUpdates } : u)));
 
     if (currentUser && currentUser.id === userId) {
-      // The current-user effect writes the localStorage cache (PERF-003: not inside the updater)
-      setCurrentUser(prev => ({ ...prev, ...updates }));
+      setCurrentUser(prev => (prev ? { ...prev, ...normalizedUpdates } : null));
     }
 
-    realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates });
+    realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates: normalizedUpdates });
 
     if (!base) return { success: false, error: 'User not found.' };
-    return dbService.upsertUser({ ...base, ...updates });
+    return dbService.upsertUser({ ...base, ...normalizedUpdates });
   };
 
   // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
@@ -1960,8 +1828,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'ROLE_MODIFIED',
       targetId: targetUser.id,
@@ -1987,8 +1855,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'SQUAD_REASSIGNED',
       targetId: targetUser.id,
@@ -2001,106 +1869,77 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true };
   };
 
-  const generateSecureTempHash = () => {
-    const seed = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}_${Math.random()}`;
-    return quickHashSync(`sec_init_${seed}`);
+  const quickInviteUser = async (
+    userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>
+  ): Promise<{ success: boolean; newUser?: User; error?: string }> => {
+    return createUserAccount(userData);
   };
 
-  const quickInviteUser = (userData: Omit<User, 'id' | 'completedProjectsCount' | 'totalEarnings' | 'rating' | 'statusHistory' | 'notes' | 'documents'>): User => {
-    const { memberId } = getNextMemberId(userData.joinYear, users);
-    const roleTier: UserRoleTier = userData.roleTier || (userData.role === 'management' ? 'manager' : (userData.role === 'group_leader' ? 'group_leader' : (userData.role === 'intern' ? 'intern' : 'member')));
-    const finalStatus: UserStatus = userData.status || 'active';
-
-    const newUser: User = {
-      ...userData,
-      id: `usr-${Date.now()}`,
-      memberId,
-      roleTier,
-      status: finalStatus,
-      passwordHash: generateSecureTempHash(),
-      completedProjectsCount: 0,
-      totalEarnings: 0,
-      rating: 5.0,
-      credentialsSentAt: null,
-      forcePasswordChange: true,
-      statusHistory: [
-        {
-          timestamp: new Date().toISOString(),
-          from: 'pending_onboarding',
-          to: finalStatus,
-          reason: 'Direct Invitation Added',
-          changedBy: currentUser?.name || 'Management'
-        }
-      ],
-      notes: [],
-      documents: []
-    };
-
-    setUsers(prev => [newUser, ...prev]);
-    realtimeSync.broadcast('USERS_UPDATED', [newUser, ...users]);
-    dbService.upsertUser(newUser);
-
-    // Record Security Audit Log
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      actorId: currentUser?.id || 'usr-ceo-1',
-      actorName: currentUser?.name || 'Management',
-      actorRole: currentTier,
-      action: 'ACCOUNT_CREATED',
-      targetId: newUser.id,
-      targetName: newUser.name,
-      details: `Invited new ${newUser.roleTier} ${newUser.name} with Member ID ${newUser.memberId}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
-
-    showToast(`Talent account for ${newUser.name} (${newUser.memberId}) created & synced to cloud.`, 'success', 'Member Added');
-    return newUser;
-  };
-
-  const bulkImportMembers = (importedRows: Partial<User>[]): { count: number; newUsers: User[] } => {
-    const createdUsers: User[] = [];
-
-    importedRows.forEach((row) => {
-      const { memberId } = getNextMemberId(row.joinYear, [...users, ...createdUsers]);
-      const roleTier: UserRoleTier = row.roleTier || (row.role === 'management' ? 'manager' : row.role === 'group_leader' ? 'group_leader' : 'member');
-      const newUser: User = {
-        id: `usr-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-        memberId,
-        passwordHash: generateSecureTempHash(),
-        name: row.name || 'Specialist',
-        email: row.email || `specialist-${Date.now()}@digihust.com`,
-        phone: row.phone || '',
-        avatarUrl: row.avatarUrl || '',
-        role: row.role || 'freelancer',
-        roleTier,
-        groupId: row.groupId || 'tech',
-        title: row.title || 'Domain Specialist',
-        specialties: row.specialties || ['Digital Delivery'],
-        hourlyRate: row.hourlyRate || 25,
-        completedProjectsCount: 0,
-        totalEarnings: 0,
-        rating: 5.0,
-        status: 'active',
-        joinedAt: new Date().toISOString().split('T')[0],
-        joinYear: row.joinYear || new Date().getFullYear(),
-        credentialsSentAt: null,
-        forcePasswordChange: true,
-        statusHistory: [],
-        notes: [],
-        documents: []
+  const bulkImportMembers = async (importedRows: Partial<User>[]): Promise<{
+    count: number;
+    skippedCount: number;
+    newUsers: User[];
+    results: BulkCreateMemberRowResult[];
+    error?: string;
+  }> => {
+    if (!currentUser || (!PERMISSIONS.canCreateUserAccount(currentTier) && currentUser.role !== 'management')) {
+      return {
+        count: 0,
+        skippedCount: importedRows.length,
+        newUsers: [],
+        results: [],
+        error: 'Access Denied: Only CEO Master or Management authority can import members.',
       };
-      createdUsers.push(newUser);
-    });
+    }
+    if (isPreviewMode) {
+      return {
+        count: 0,
+        skippedCount: importedRows.length,
+        newUsers: [],
+        results: [],
+        error: 'Disabled in UI Preview Mode (read-only backend).',
+      };
+    }
 
-    setUsers(prev => [...createdUsers, ...prev]);
-    realtimeSync.broadcast('USERS_UPDATED', [...createdUsers, ...users]);
-    // PERF-003: one request for the whole import
-    dbService.upsertUsers(createdUsers);
-    return { count: createdUsers.length, newUsers: createdUsers };
+    const payload = importedRows.map((row) => ({
+      name: row.name || '',
+      email: row.email || '',
+      role: row.role,
+      roleTier: row.roleTier,
+      groupId: row.groupId || 'tech',
+      title: row.title || 'Domain Specialist',
+      phone: row.phone || '',
+      avatarUrl: row.avatarUrl || '',
+      specialties: row.specialties || ['Digital Delivery'],
+      joinYear: row.joinYear || new Date().getFullYear(),
+      status: row.status || 'active',
+    }));
+
+    const res = await bulkCreateInvitedMembers(payload);
+    if (!res.success) {
+      return {
+        count: 0,
+        skippedCount: importedRows.length,
+        newUsers: [],
+        results: res.results,
+        error: res.error || 'Bulk import failed.',
+      };
+    }
+
+    if (res.created.length > 0) {
+      setUsers(prev => {
+        const nextUsers = [...res.created, ...prev];
+        realtimeSync.broadcast('USERS_UPDATED', nextUsers);
+        return nextUsers;
+      });
+    }
+
+    return {
+      count: res.createdCount,
+      skippedCount: res.skippedCount,
+      newUsers: res.created,
+      results: res.results,
+    };
   };
 
   const sendBatchCredentials = (): { count: number; memberNames: string[] } => {
@@ -2134,8 +1973,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Updated website content section: ${typeof section === 'string' ? String(section) : Object.keys(section).join(', ')}`
@@ -2167,8 +2006,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Added new item to ${String(section)} (ID: ${guaranteedItem.id})`
@@ -2209,8 +2048,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Removed item from ${String(section)} (ID: ${itemId || targetIndex})`
@@ -2275,8 +2114,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const auditEntry: SecurityAuditLog = {
       id: `audit-${Date.now()}`,
       timestamp: new Date().toISOString(),
-      actorId: currentUser.id,
-      actorName: currentUser.name,
+      actorId: currentUser?.id || '',
+      actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: 'CEO performed manual reset of all website content back to default template.'
@@ -2297,8 +2136,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       persistSiteContent(newContent);
       realtimeSync.broadcast('CMS_UPDATED', newContent);
     }
-    // Also sync to localStorage as fast local cache
-    try { localStorage.setItem('digihust_pinned_members', JSON.stringify(pinnedIds)); } catch { }
   };
 
   // Applicant Actions
@@ -2313,19 +2150,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dbService.upsertApplicant(newApplicant); // persist to cloud
   };
 
-  const approveApplicant = (applicantId: string, role: UserRole = 'freelancer', targetGroupId?: GroupId) => {
+  const approveApplicant = async (
+    applicantId: string,
+    role: UserRole = 'freelancer',
+    targetGroupId?: GroupId
+  ): Promise<{ success: boolean; error?: string }> => {
     const applicant = applicants.find(a => a.id === applicantId);
-    if (!applicant) return;
+    if (!applicant) return { success: false, error: 'Applicant not found.' };
 
-    const { memberId } = getNextMemberId();
-    const roleTier: UserRoleTier = role === 'management' ? 'manager' : role === 'group_leader' ? 'group_leader' : 'member';
+    const emailCheck = validateMemberEmail(applicant.email || '');
+    if (!emailCheck.valid) {
+      const msg = emailCheck.error || 'Applicant must have a valid email before approval.';
+      showToast(msg, 'error', 'Invalid Applicant Email');
+      return { success: false, error: msg };
+    }
 
-    const newUser: User = {
-      id: `usr-${Date.now()}`,
-      memberId,
-      passwordHash: generateSecureTempHash(),
+    const roleTier: UserRoleTier = role === 'management' ? 'manager' : role === 'group_leader' ? 'group_leader' : role === 'intern' ? 'intern' : 'member';
+    const inviteRes = await createUserAccount({
       name: applicant.name,
-      email: applicant.email,
+      email: emailCheck.email,
       phone: applicant.phone,
       avatarUrl: '',
       role,
@@ -2334,21 +2177,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       title: applicant.specialties[0] ? `${applicant.specialties[0]} Specialist` : 'Domain Specialist',
       specialties: applicant.specialties,
       bio: applicant.bio,
-      completedProjectsCount: 0,
-      totalEarnings: 0,
-      rating: 5.0,
       digiskillBatch: applicant.digiskillId,
       status: 'active',
+      joinYear: new Date().getFullYear(),
       joinedAt: new Date().toISOString().split('T')[0],
       credentialsSentAt: null,
       forcePasswordChange: true
-    };
+    });
 
-    setUsers(prev => [newUser, ...prev]);
-    dbService.upsertUser(newUser);
+    if (!inviteRes.success) {
+      showToast(inviteRes.error || 'Failed to invite applicant.', 'error', 'Approval Failed');
+      return { success: false, error: inviteRes.error };
+    }
+
     const updated = { ...applicant, status: 'approved' as const };
     setApplicants(prev => prev.map(a => a.id === applicantId ? updated : a));
     dbService.updateApplicantStatus(applicantId, 'approved'); // persist to cloud
+    return { success: true };
   };
 
   const rejectApplicant = (applicantId: string, reason?: string) => {
@@ -2370,8 +2215,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const resetToDefaultData = () => {
     if (!DEV_SEED) return; // LOGIC-009: never load demo data in production
     setUsers(INITIAL_USERS);
-    setCurrentUser(INITIAL_USERS[0]);
-    setIsAuthenticated(true);
     setLeads(INITIAL_LEADS);
     setProjects(INITIAL_PROJECTS);
     setAssignments(INITIAL_ASSIGNMENTS);
@@ -2388,6 +2231,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     <AppContext.Provider
       value={{
         isAuthenticated,
+        authLoading,
+        authError,
         isPreviewMode,
         currentUser,
         currentTier,
@@ -2407,15 +2252,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         retryCloudSync,
 
         // Auth
-        loginWithMemberId,
-        loginWithSupabaseSession,
+        loginWithEmail,
         enterPreviewRole,
         exitPreviewMode,
         logout,
-        switchRole,
         changePassword,
         requestPasswordReset,
-        completePasswordResetWithOtp,
 
         // CEO Master User Governance
         createUserAccount,

@@ -11,7 +11,9 @@ import { PeopleAnalyticsView } from './PeopleAnalyticsView';
 import { QuickInviteModal } from './QuickInviteModal';
 
 export const PeopleManagementPanel: React.FC = () => {
-  const { currentUser, users, applicants, switchRole, resetToDefaultData } = useApp();
+  const { currentUser, applicants } = useApp();
+
+  if (!currentUser) return null;
 
   const isManagement = currentUser.role === 'management';
   const isLeader = currentUser.role === 'group_leader';
@@ -60,23 +62,8 @@ export const PeopleManagementPanel: React.FC = () => {
           </p>
         </div>
 
-        {/* Persona Switcher & Reset */}
+        {/* Invite Action */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="p-2 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] flex items-center space-x-2">
-            <span className="text-[10px] uppercase font-bold text-[var(--text-muted)] pl-2">Persona:</span>
-            <select
-              value={currentUser.id}
-              onChange={(e) => switchRole(e.target.value)}
-              className="bg-[var(--bg-surface)] text-[var(--text-heading)] text-xs font-bold py-1.5 px-3 rounded-xl border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--brand-teal)]"
-            >
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.role.replace('_', ' ')})
-                </option>
-              ))}
-            </select>
-          </div>
-
           {isManagement && (
             <button
               onClick={() => setIsInviteOpen(true)}

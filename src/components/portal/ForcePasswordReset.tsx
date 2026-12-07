@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { validatePassword } from '../../lib/passwordPolicy';
 
 export const ForcePasswordReset: React.FC = () => {
   const { currentUser, changePassword } = useApp();
@@ -9,18 +10,25 @@ export const ForcePasswordReset: React.FC = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    setError('');
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      setError(check.error || 'Invalid password.');
       return;
     }
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
-    changePassword(newPassword);
+    const res = await changePassword(newPassword);
+    if (!res.success && res.error) {
+      setError(res.error);
+    }
   };
+
+  if (!currentUser) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
@@ -48,7 +56,7 @@ export const ForcePasswordReset: React.FC = () => {
                 type={showNewPassword ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min 8 characters"
+                placeholder="Min 8 chars, letters & numbers"
                 required
                 className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 pr-14 py-2.5 text-sm text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
               />

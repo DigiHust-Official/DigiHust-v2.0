@@ -7,6 +7,7 @@ type StorageLike = Pick<Storage, 'setItem'>;
 export interface DebouncedStorageWriter {
   schedule: (key: string, value: unknown) => void;
   flush: () => void;
+  cancel: () => void;
 }
 
 export function createDebouncedStorageWriter(
@@ -37,11 +38,19 @@ export function createDebouncedStorageWriter(
     }
   };
 
+  const cancel = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    pending.clear();
+  };
+
   const schedule = (key: string, value: unknown) => {
     pending.set(key, value);
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(flush, delayMs);
   };
 
-  return { schedule, flush };
+  return { schedule, flush, cancel };
 }

@@ -22,6 +22,10 @@ function leadInsertErrorMessage(error: { code?: string }): string {
   return 'We could not save your request. Please try again.';
 }
 
+// Explicit column list for `public.users` (SEC-001: omit legacy credential hash column).
+export const USER_SAFE_COLUMNS =
+  'id, name, email, role, role_tier, group_id, title, avatar_url, specialties, status, join_year, bio, short_info, portfolio_url, phone, member_id, is_first_login, custom_permissions, auth_user_id, created_at, updated_at';
+
 // Row shape for `users` writes (shared by upsertUser and the bulk upsertUsers).
 function userToDbRow(user: User): Record<string, any> {
   // Encode isCeoMaster flag inside custom_permissions so it persists cross-device
@@ -45,7 +49,6 @@ function userToDbRow(user: User): Record<string, any> {
     portfolio_url: user.portfolioUrl || null,
     phone: user.phone || '',
     member_id: user.memberId || FALLBACK_MEMBER_ID,
-    password_hash: user.passwordHash || '',
     is_first_login: user.forcePasswordChange || false,
     custom_permissions: permsWithFlags,
     updated_at: new Date().toISOString()
@@ -84,12 +87,62 @@ export function isDbPreviewReadOnly(): boolean {
 
 export const dbService = {
   // ── 1. Fetch All Initial Application State ──
-  async fetchInitialData() {
+  async fetchInitialData(options?: { authenticated?: boolean }) {
     if (!isSupabaseConfigured || !supabase) {
       return null;
     }
 
     try {
+      let authenticated = options?.authenticated;
+      if (authenticated === undefined) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        authenticated = Boolean(sessionData?.session);
+      }
+
+      if (!authenticated) {
+        // SEC-001: unauthenticated visitors only load public CMS/certificate/settings data.
+        const [certsRes, cmsRes, settingsRes] = await Promise.all([
+          supabase.from('certificates').select('*').order('created_at', { ascending: false }),
+          supabase.from('site_content').select('*').eq('id', 'primary_cms').single(),
+          supabase.from('settings').select('*').eq('id', 'global').single(),
+        ]);
+        const failed: string[] = [];
+        const list = <T,>(table: string, res: { data: any[] | null; error: any }, map: (row: any) => T): T[] | null => {
+          if (res.error) {
+            console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
+            failed.push(table);
+            return null;
+          }
+          return (res.data || []).map((row) => map(row));
+        };
+        const single = (table: string, res: { data: any; error: any }): any | null => {
+          if (res.error) {
+            if (res.error.code !== 'PGRST116') {
+              console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
+              failed.push(table);
+            }
+            return null;
+          }
+          return res.data;
+        };
+        const cmsRow = single('site_content', cmsRes);
+        const settingsRow = single('settings', settingsRes);
+        return {
+          users: null,
+          leads: null,
+          projects: null,
+          assignments: null,
+          certificates: list('certificates', certsRes, mapCertFromDb),
+          announcements: null,
+          siteContent: (cmsRow?.data ?? null) as SiteContent | null,
+          auditLogs: null,
+          payouts: null,
+          applicants: null,
+          settings: settingsRow ? mapSettingsFromDb(settingsRow) : null,
+          failed,
+        };
+      }
+
       const [
         usersRes,
         leadsRes,
@@ -103,7 +156,7 @@ export const dbService = {
         applicantsRes,
         settingsRes
       ] = await Promise.all([
-        supabase.from('users').select('*'),
+        supabase.from('users').select(USER_SAFE_COLUMNS),
         supabase.from('leads').select('*').order('created_at', { ascending: false }),
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('assignments').select('*').order('created_at', { ascending: false }),
@@ -158,6 +211,27 @@ export const dbService = {
     } catch (err) {
       console.warn('Supabase fetch failed, keeping local cache:', err);
       return null;
+    }
+  },
+
+  // ── Fetch single authenticated user profile by auth_user_id (SEC-001) ──
+  async fetchUserByAuthId(authUserId: string): Promise<{ user: User | null; error?: string }> {
+    if (!isSupabaseConfigured || !supabase || !authUserId) {
+      return { user: null, error: 'Authentication service unavailable' };
+    }
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .select(USER_SAFE_COLUMNS)
+        .eq('auth_user_id', authUserId)
+        .maybeSingle();
+      if (error) {
+        console.warn('fetchUserByAuthId failed:', error.message);
+        return { user: null, error: error.message };
+      }
+      return { user: data ? mapUserFromDb(data) : null };
+    } catch (err: any) {
+      return { user: null, error: err?.message || 'Failed to load user profile' };
     }
   },
 
@@ -695,24 +769,11 @@ export const dbService = {
     }
   },
 
-  // ── 8. Site Content (CMS) with Safety Snapshot ──
+  // ── 8. Site Content (CMS) ──
   async saveSiteContent(content: SiteContent): Promise<{ success: boolean; error?: string }> {
     if (previewReadOnlyMode) return { success: true };
     // Local/offline mode: nothing to persist remotely, not a failure.
     if (!isSupabaseConfigured || !supabase || !content) return { success: true };
-
-    // Safety Snapshot: store snapshot locally before writing to prevent irrecoverable loss
-    try {
-      const existingSnapshotsRaw = localStorage.getItem('digihust_cms_snapshots');
-      const snapshots: Array<{ timestamp: string; data: SiteContent }> = existingSnapshotsRaw
-        ? JSON.parse(existingSnapshotsRaw)
-        : [];
-      snapshots.unshift({ timestamp: new Date().toISOString(), data: content });
-      // Keep last 10 snapshots
-      localStorage.setItem('digihust_cms_snapshots', JSON.stringify(snapshots.slice(0, 10)));
-    } catch {
-      // LocalStorage non-blocking
-    }
 
     try {
       // supabase-js does not throw on RLS/permission errors; it returns { error }.
@@ -867,126 +928,7 @@ export const dbService = {
     }
   },
 
-  // ── 13. Automated Self-Service Password Reset ──
-  async createPasswordResetOtp(email: string, userName?: string): Promise<{ success: boolean; otp?: string; expiresAt?: string; error?: string }> {
-    if (previewReadOnlyMode) return { success: false, error: 'Disabled in UI Preview Mode (read-only backend).' };
-    if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not configured' };
-    try {
-      const cleanEmail = email.trim().toLowerCase();
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-
-      // Store in password_resets table if available
-      try {
-        await supabase.from('password_resets').insert({
-          email: cleanEmail,
-          otp_code: otpCode,
-          expires_at: expiresAt,
-          used: false
-        });
-      } catch {}
-
-      // Store in memory / session fallback for instant zero-latency validation
-      if (typeof window !== 'undefined') {
-        const resetPayload = { email: cleanEmail, otp: otpCode, expiresAt: Date.now() + 15 * 60 * 1000 };
-        sessionStorage.setItem(`dgh_reset_${cleanEmail}`, JSON.stringify(resetPayload));
-      }
-
-      // Record Audit Log for security monitoring
-      await dbService.insertAuditLog({
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        actorId: 'system',
-        actorName: userName || cleanEmail,
-        actorRole: 'member',
-        action: 'PASSWORD_RESET',
-        details: `Password recovery OTP requested for ${cleanEmail}.`
-      });
-
-      return { success: true, otp: otpCode, expiresAt };
-    } catch (err: any) {
-      console.error('Failed to create password reset OTP:', err);
-      return { success: false, error: err?.message || 'Failed to generate reset code' };
-    }
-  },
-
-  async verifyAndResetPassword(email: string, otpInput: string, newPasswordHash: string): Promise<{ success: boolean; error?: string }> {
-    if (previewReadOnlyMode) return { success: false, error: 'Disabled in UI Preview Mode (read-only backend).' };
-    if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not configured' };
-    try {
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanOtp = otpInput.trim();
-      let isValid = false;
-
-      // 1. Check Supabase password_resets table
-      try {
-        const { data } = await supabase
-          .from('password_resets')
-          .select('*')
-          .eq('email', cleanEmail)
-          .eq('otp_code', cleanOtp)
-          .eq('used', false)
-          .order('created_at', { ascending: false })
-          .limit(1);
-
-        if (data && data.length > 0) {
-          const resetRow = data[0];
-          if (new Date(resetRow.expires_at).getTime() > Date.now()) {
-            isValid = true;
-            await supabase.from('password_resets').update({ used: true }).eq('id', resetRow.id);
-          }
-        }
-      } catch {}
-
-      // 2. Check session fallback
-      if (!isValid && typeof window !== 'undefined') {
-        const stored = sessionStorage.getItem(`dgh_reset_${cleanEmail}`);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed.otp === cleanOtp && parsed.expiresAt > Date.now()) {
-            isValid = true;
-            sessionStorage.removeItem(`dgh_reset_${cleanEmail}`);
-          }
-        }
-      }
-
-      if (!isValid) {
-        return { success: false, error: 'Invalid or expired 6-digit verification code. Please request a new one.' };
-      }
-
-      // 3. Update password_hash in Supabase users table
-      const { error: updateErr } = await supabase
-        .from('users')
-        .update({
-          password_hash: newPasswordHash,
-          is_first_login: false,
-          updated_at: new Date().toISOString()
-        })
-        .eq('email', cleanEmail);
-
-      if (updateErr) {
-        return { success: false, error: updateErr.message };
-      }
-
-      // 4. Log security audit
-      await dbService.insertAuditLog({
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        actorId: 'system',
-        actorName: cleanEmail,
-        actorRole: 'member',
-        action: 'PASSWORD_RESET',
-        details: `Password was successfully self-reset using verified 6-digit OTP for ${cleanEmail}.`
-      });
-
-      return { success: true };
-    } catch (err: any) {
-      console.error('Failed to verify and reset password:', err);
-      return { success: false, error: err?.message || 'Password update failed' };
-    }
-  },
-
-  // ── 14. Newsletter Subscriptions ──
+  // ── 13. Newsletter Subscriptions ──
   async subscribeNewsletter(email: string): Promise<{ success: boolean; error?: string }> {
     if (previewReadOnlyMode) return { success: true };
     const cleanEmail = email.trim().toLowerCase();
@@ -997,17 +939,7 @@ export const dbService = {
     const leadId = `lead-nl-${Date.now()}`;
     const timestamp = new Date().toISOString();
 
-    // 1. Immediate local cache fallback
-    try {
-      const local = JSON.parse(localStorage.getItem('digihust_newsletter_subscribers') || '[]');
-      if (!local.some((s: any) => s.email === cleanEmail)) {
-        local.unshift({ id: leadId, email: cleanEmail, created_at: timestamp });
-        localStorage.setItem('digihust_newsletter_subscribers', JSON.stringify(local));
-      }
-      localStorage.setItem('digihust_newsletter_subscribed', cleanEmail);
-    } catch {}
-
-    // 2. Persist to Supabase leads table (powers Portal Inbound Leads console)
+    // Persist to Supabase leads table (powers Portal Inbound Leads console)
     if (isSupabaseConfigured && supabase) {
       try {
         const leadPayload = {
@@ -1083,19 +1015,7 @@ export const dbService = {
       }
     }
 
-    // Merge with any offline/local cached subscribers
-    try {
-      const local = JSON.parse(localStorage.getItem('digihust_newsletter_subscribers') || '[]');
-      const combined = [...cloudList];
-      for (const item of local) {
-        if (!combined.some((c) => c.email.toLowerCase() === item.email.toLowerCase())) {
-          combined.push(item);
-        }
-      }
-      return combined.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    } catch {
-      return cloudList;
-    }
+    return cloudList.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   },
 
   // ── 15. Site Assets Upload to Supabase Storage ──
@@ -1160,7 +1080,6 @@ function mapUserFromDb(row: any): User {
     portfolioUrl: row.portfolio_url || '',
     phone: row.phone || '',
     memberId: row.member_id || 'DGH2600001',
-    passwordHash: row.password_hash || '',
     forcePasswordChange: row.is_first_login || false,
     isCeoMaster,
     completedProjectsCount: 0,

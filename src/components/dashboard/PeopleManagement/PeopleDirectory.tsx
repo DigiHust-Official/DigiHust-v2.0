@@ -30,13 +30,13 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
 }) => {
   const { users, groups, currentUser, currentTier, deleteUserAccount, showToast, siteContent, updatePinnedMembers, changeUserStatus, reassignUserSquad } = useApp();
 
-  const isManagement = currentTier === 'ceo' || currentTier === 'manager' || currentUser.role === 'management';
-  const isLeader = currentTier === 'group_leader' || currentUser.role === 'group_leader';
+  const isManagement = currentTier === 'ceo' || currentTier === 'manager' || currentUser?.role === 'management';
+  const isLeader = currentTier === 'group_leader' || currentUser?.role === 'group_leader';
 
   // State
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [squadFilter, setSquadFilter] = useState<string>(isLeader && currentUser.groupId ? currentUser.groupId : 'all');
+  const [squadFilter, setSquadFilter] = useState<string>(isLeader && currentUser?.groupId ? currentUser.groupId : 'all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sortField, setSortField] = useState<'hierarchy' | 'name' | 'projects'>('hierarchy');
   const [sortAsc, setSortAsc] = useState(true);
@@ -98,7 +98,7 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
   const filteredUsers = useMemo(() => {
     const matching = users.filter((u) => {
       // Permission scoping: Leader can only view own squad
-      if (isLeader && currentUser.groupId && u.groupId !== currentUser.groupId) {
+      if (isLeader && currentUser?.groupId && u.groupId !== currentUser.groupId) {
         return false;
       }
 
@@ -184,7 +184,7 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
       showToast('A reason is required for bulk status audit logging.', 'warning');
       return;
     }
-    selectedIds.forEach((id) => changeUserStatus(id, bulkStatus, bulkReason, currentUser.name));
+    selectedIds.forEach((id) => changeUserStatus(id, bulkStatus, bulkReason, currentUser?.name || 'Management'));
     setBulkStatusModal(false);
     setSelectedIds([]);
     setBulkReason('');
@@ -700,7 +700,6 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
                           >
                             <MoreHorizontal className="w-4 h-4" />
                           </button>
-
                           {menuOpen && (
                             <div
                               className="absolute right-0 mt-1 w-40 border py-1 z-30 text-left"
@@ -737,7 +736,7 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
                                 </button>
                               )}
 
-                              {isManagement && person.id !== currentUser.id && (
+                              {isManagement && person.id !== currentUser?.id && (
                                 <button
                                   type="button"
                                   onClick={() => {

@@ -4,6 +4,8 @@ import path from 'path';
 import { checkEmailAddress } from './server/emailVerifier.js';
 import { sendWhatsAppNotification, buildSafeLead } from './server/whatsappNotifier.js';
 import { sendNotificationEmail, buildSafeEmailRequest } from './server/emailNotifier.js';
+import { requireUser } from './api/_lib/auth.js';
+import { handleAdminCreateMember } from './api/admin-create-member.js';
 
 // Dev-only CORS: allow localhost / loopback origins only (any port).
 const LOCAL_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/;
@@ -56,7 +58,7 @@ function serverApiPlugin() {
           res.setHeader('Content-Type', 'application/json');
           setLocalCors(req, res);
           res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
           if (req.method === 'OPTIONS') {
             res.statusCode = 200;
@@ -68,7 +70,12 @@ function serverApiPlugin() {
             res.end(JSON.stringify({ error: 'Method not allowed' }));
             return;
           }
-          if (rejectForeignOrigin(req, res)) return;
+          const auth = await requireUser(req);
+          if (auth.error) {
+            res.statusCode = auth.error.status;
+            res.end(JSON.stringify({ success: false, error: auth.error.message }));
+            return;
+          }
 
           let body = '';
           req.on('data', (chunk) => {
@@ -76,11 +83,16 @@ function serverApiPlugin() {
           });
           req.on('end', async () => {
             try {
-              // SEC-006: same validation as api/send-whatsapp.js; respond with { success } only
+              // SEC-006 / SEC-001: same validation as api/send-whatsapp.js; respond with { success } only
               const leadData = buildSafeLead(body ? JSON.parse(body) : null);
               if (!leadData) {
                 res.statusCode = 400;
                 res.end(JSON.stringify({ success: false, error: 'Missing or invalid fields: name, email.' }));
+                return;
+              }
+              if (leadData.isTest && !['ceo', 'manager'].includes(auth.roleTier)) {
+                res.statusCode = 403;
+                res.end(JSON.stringify({ success: false, error: 'Forbidden' }));
                 return;
               }
               const result = await sendWhatsAppNotification(leadData);
@@ -93,11 +105,11 @@ function serverApiPlugin() {
             }
           });
         } else if (req.url && req.url.startsWith('/api/send-email')) {
-          // SEC-012: same validation as api/send-email.js; respond with { success } only
+          // SEC-012 / SEC-001: same validation & auth as api/send-email.js
           res.setHeader('Content-Type', 'application/json');
           setLocalCors(req, res);
           res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
           if (req.method === 'OPTIONS') {
             res.statusCode = 200;
@@ -109,7 +121,12 @@ function serverApiPlugin() {
             res.end(JSON.stringify({ error: 'Method not allowed' }));
             return;
           }
-          if (rejectForeignOrigin(req, res)) return;
+          const auth = await requireUser(req);
+          if (auth.error) {
+            res.statusCode = auth.error.status;
+            res.end(JSON.stringify({ success: false, error: auth.error.message }));
+            return;
+          }
 
           let body = '';
           req.on('data', (chunk) => {
@@ -131,6 +148,48 @@ function serverApiPlugin() {
             } catch (err) {
               console.error('[Vite Dev Server] Email API error:', err?.message);
               res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
+            }
+          });
+        } else if (req.url && req.url.startsWith('/api/admin-create-member')) {
+          setLocalCors(req, res);
+          if (rejectForeignOrigin(req, res)) return;
+
+          const chunks = [];
+          req.on('data', (c) => chunks.push(c));
+          req.on('end', async () => {
+            try {
+              const raw = Buffer.concat(chunks).toString('utf8');
+              let parsed = {};
+              if (raw) {
+                try {
+                  parsed = JSON.parse(raw);
+                } catch {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: false, error: 'Invalid JSON request body.' }));
+                  return;
+                }
+              }
+              const vReq = { method: req.method, headers: req.headers, body: parsed, query: {}, socket: req.socket };
+              const vRes = {
+                setHeader: (k, v) => res.setHeader(k, v),
+                status: (code) => {
+                  res.statusCode = code;
+                  return {
+                    json: (obj) => {
+                      res.setHeader('Content-Type', 'application/json');
+                      res.end(JSON.stringify(obj));
+                    },
+                    end: () => res.end(),
+                  };
+                },
+              };
+              await handleAdminCreateMember(vReq, vRes);
+            } catch (err) {
+              console.error('[Vite Dev Server] Admin create member error:', err?.message);
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify({ success: false, error: 'Internal error.' }));
             }
           });

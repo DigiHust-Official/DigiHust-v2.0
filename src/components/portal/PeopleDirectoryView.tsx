@@ -8,6 +8,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { User as UserType, UserRoleTier, GroupId, Certificate } from '../../types';
 import { PERMISSIONS } from '../../lib/permissions';
+import { validateMemberEmail } from '../../lib/memberEmail';
 import { BulkImportModal } from './BulkImportModal';
 import { RoleManagementModal } from './RoleManagementModal';
 import { CertificatePrintView } from '../ui/CertificatePrintView';
@@ -105,7 +106,8 @@ export const PeopleDirectoryView: React.FC = () => {
   const [newAccRoleTier, setNewAccRoleTier] = useState<UserRoleTier>('member');
   const [newAccSquad, setNewAccSquad] = useState<GroupId>('tech');
   const [newAccTitle, setNewAccTitle] = useState('');
-  const [newAccPassword, setNewAccPassword] = useState('');
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [isResettingPwd, setIsResettingPwd] = useState(false);
   const [createFeedback, setCreateFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
 
   if (!currentUser) {
@@ -174,57 +176,80 @@ export const PeopleDirectoryView: React.FC = () => {
     }
   };
 
-  const handleCreateAccountSubmit = (e: React.FormEvent) => {
+  const handleCreateAccountSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAccName || !newAccEmail) return;
+    if (isCreatingAccount) return;
+    if (!newAccName.trim()) {
+      setCreateFeedback({ success: false, message: 'Member full name is required.' });
+      return;
+    }
+    const emailCheck = validateMemberEmail(newAccEmail);
+    if (!emailCheck.valid) {
+      setCreateFeedback({ success: false, message: emailCheck.error || 'Please enter a valid email address.' });
+      return;
+    }
 
-    const mappedRole = (newAccRoleTier === 'ceo' || newAccRoleTier === 'manager') 
-      ? 'management' 
+    const mappedRole = (newAccRoleTier === 'ceo' || newAccRoleTier === 'manager')
+      ? 'management'
       : (newAccRoleTier === 'group_leader' ? 'group_leader' : (newAccRoleTier === 'intern' ? 'intern' : 'freelancer'));
 
-    const res = createUserAccount({
-      name: newAccName,
-      email: newAccEmail,
-      role: mappedRole,
-      roleTier: newAccRoleTier,
-      groupId: newAccSquad,
-      title: newAccTitle || 'Specialist',
-      avatarUrl: '',
-      specialties: ['Digital Services'],
-      status: 'active',
-      joinYear: new Date().getFullYear(),
-      joinedAt: new Date().toISOString().split('T')[0]
-    }, newAccPassword || undefined);
-
-    if (res.success && res.newUser) {
-      setCreateFeedback({ 
-        success: true, 
-        message: `Account created for ${res.newUser.name}! Member ID: ${res.newUser.memberId}` 
+    setIsCreatingAccount(true);
+    setCreateFeedback(null);
+    try {
+      const res = await createUserAccount({
+        name: newAccName.trim(),
+        email: emailCheck.email,
+        role: mappedRole,
+        roleTier: newAccRoleTier,
+        groupId: newAccSquad,
+        title: newAccTitle.trim() || 'Specialist',
+        avatarUrl: '',
+        specialties: ['Digital Services'],
+        status: 'active',
+        joinYear: new Date().getFullYear(),
+        joinedAt: new Date().toISOString().split('T')[0]
       });
-      setTimeout(() => {
-        setCreateAccountModalOpen(false);
-        setNewAccName('');
-        setNewAccEmail('');
-        setNewAccTitle('');
-        setNewAccPassword('');
-        setCreateFeedback(null);
-      }, 1500);
-    } else {
-      setCreateFeedback({ success: false, message: res.error || 'Failed to create account.' });
+
+      if (res.success && res.newUser) {
+        setCreateFeedback({
+          success: true,
+          message: `Invitation sent to ${res.newUser.email}! Member ID: ${res.newUser.memberId}`
+        });
+        setTimeout(() => {
+          setCreateAccountModalOpen(false);
+          setNewAccName('');
+          setNewAccEmail('');
+          setNewAccTitle('');
+          setCreateFeedback(null);
+        }, 1500);
+      } else {
+        setCreateFeedback({ success: false, message: res.error || 'Failed to invite member.' });
+      }
+    } finally {
+      setIsCreatingAccount(false);
     }
   };
 
-  const handleResetPasswordSubmit = (e: React.FormEvent) => {
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetPwdUser || !newPlainPwd) return;
+    if (!resetPwdUser || isResettingPwd) return;
 
-    const res = resetUserPasswordByCeo(resetPwdUser.id, newPlainPwd);
-    if (res.success) {
-      alert(`Password for ${resetPwdUser.name} (${resetPwdUser.memberId}) has been updated.`);
-      setResetPwdUser(null);
-      setNewPlainPwd('');
-    } else {
-      alert(res.error || 'Failed to reset password.');
+    setIsResettingPwd(true);
+    try {
+      const res = await resetUserPasswordByCeo(resetPwdUser.id);
+      if (res.success) {
+        showToast(
+          `Password recovery email sent to ${resetPwdUser.email} (${resetPwdUser.memberId}).`,
+          'success',
+          'Recovery Link Sent'
+        );
+        setResetPwdUser(null);
+        setNewPlainPwd('');
+      } else {
+        showToast(res.error || 'Failed to send recovery email.', 'error', 'Reset Failed');
+      }
+    } finally {
+      setIsResettingPwd(false);
     }
   };
 
@@ -692,12 +717,13 @@ export const PeopleDirectoryView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1">Email</label>
+                <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1">Work Email *</label>
                 <input
                   type="email"
                   required
                   value={newAccEmail}
                   onChange={(e) => setNewAccEmail(e.target.value)}
+                  placeholder="member@domain.com"
                   className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2 text-xs text-[var(--text-heading)]"
                 />
               </div>
@@ -743,51 +769,37 @@ export const PeopleDirectoryView: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1">Initial Password</label>
-                <input
-                  type="password"
-                  placeholder="Leave blank for auto-generated password"
-                  value={newAccPassword}
-                  onChange={(e) => setNewAccPassword(e.target.value)}
-                  className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2 text-xs text-[var(--text-heading)]"
-                />
-              </div>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed rounded-xl bg-[var(--bg-page)] border border-[var(--border-subtle)] px-3 py-2">
+                An email invitation link will be sent to this address so the member can verify their email and set their own password.
+              </p>
 
               <div className="flex justify-end space-x-2 pt-3 border-t border-[var(--border-subtle)]">
                 <button type="button" onClick={() => setCreateAccountModalOpen(false)} className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--text-muted)]">Cancel</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold">Create Account</button>
+                <button type="submit" disabled={isCreatingAccount} className="px-5 py-2 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold disabled:opacity-50">
+                  {isCreatingAccount ? 'Sending Invite...' : 'Invite Member'}
+                </button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* Reset Password Modal (CEO Authority) */}
+      {/* Send Recovery Link Modal (CEO Authority) */}
       {resetPwdUser && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <form onSubmit={handleResetPasswordSubmit} className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
-              <h3 className="font-bold text-base text-[var(--text-heading)]">Reset Password for {resetPwdUser.name}</h3>
+              <h3 className="font-bold text-base text-[var(--text-heading)]">Send Password Recovery Link</h3>
               <button type="button" onClick={() => setResetPwdUser(null)}><X className="w-5 h-5" /></button>
             </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              Member ID: <strong className="text-[var(--brand-teal)] font-mono">{resetPwdUser.memberId}</strong>
+            <p className="text-xs text-[var(--text-body)] leading-relaxed">
+              Send a one-time password recovery email to <strong className="text-[var(--text-heading)]">{resetPwdUser.name}</strong> (<span className="font-mono text-[var(--brand-teal)]">{resetPwdUser.memberId}</span>) at <span className="font-mono">{resetPwdUser.email}</span>?
             </p>
-            <div>
-              <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1">New Password</label>
-              <input
-                type="password"
-                required
-                value={newPlainPwd}
-                onChange={(e) => setNewPlainPwd(e.target.value)}
-                placeholder="••••••••••••"
-                className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
-              />
-            </div>
             <div className="flex justify-end space-x-2 pt-2 border-t border-[var(--border-subtle)]">
               <button type="button" onClick={() => setResetPwdUser(null)} className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--text-muted)]">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold">Apply Password</button>
+              <button type="submit" disabled={isResettingPwd} className="px-5 py-2 rounded-xl bg-[var(--brand-teal)] text-white text-xs font-bold disabled:opacity-50">
+                {isResettingPwd ? 'Sending...' : 'Send Reset Email'}
+              </button>
             </div>
           </form>
         </div>

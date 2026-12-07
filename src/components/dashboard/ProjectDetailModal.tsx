@@ -212,14 +212,14 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
                 <h3 className="text-sm font-bold text-[var(--text-heading)]">
                   Project Financial Split & Percentage Allocation
                 </h3>
-                {currentUser.role === 'management' && (
+                {currentUser?.role === 'management' && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">
                     Management Control Active
                   </span>
                 )}
               </div>
 
-              {currentUser.role === 'management' ? (
+              {currentUser?.role === 'management' ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -356,7 +356,7 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
                 <p className="text-xs text-[var(--text-muted)]">Assign single freelancer or split the Freelancer Pool among multiple specialists</p>
               </div>
 
-              {(currentUser.role === 'group_leader' || currentUser.role === 'management') && (
+              {(currentUser?.role === 'group_leader' || currentUser?.role === 'management') && (
                 <button
                   onClick={() => setAssignments([
                     ...assignments,
@@ -429,7 +429,7 @@ export const ProjectDetailModal: React.FC<Props> = ({ project, onClose }) => {
               ))}
             </div>
 
-            {(currentUser.role === 'group_leader' || currentUser.role === 'management') && (
+            {(currentUser?.role === 'group_leader' || currentUser?.role === 'management') && (
               <div className="flex items-center justify-between p-3 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
                 <span className="text-xs text-[var(--text-body)]">
                   Pool Sub-Allocation Total: <strong className={assignments.reduce((sum, a) => sum + a.sharePct, 0) === 100 ? 'text-emerald-400' : 'text-amber-400'}>

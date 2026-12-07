@@ -62,7 +62,7 @@ export const KanbanPipeline: React.FC = () => {
               Live Pipeline Dashboard
             </span>
             <span className="text-xs text-[var(--text-muted)]">
-              Role: <strong className="text-[var(--text-heading)] capitalize">{currentUser.role.replace('_', ' ')}</strong> ({currentUser.name})
+              Role: <strong className="text-[var(--text-heading)] capitalize">{currentUser?.role.replace('_', ' ') || 'member'}</strong> ({currentUser?.name || 'User'})
             </span>
           </div>
           <h1 className="font-display font-extrabold text-3xl text-[var(--text-heading)] mt-1">Leads & Projects Kanban</h1>

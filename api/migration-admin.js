@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import crypto from 'crypto';
-import { createClient } from '@supabase/supabase-js';
+import { applyCors, requireUser } from './_lib/auth.js';
+
+const EMAIL_RE = /^[a-z0-9._+-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,24 +68,23 @@ function maskEmail(email) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  applyCors(req, res, 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
   }
 
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    return res.status(500).json({ error: 'Supabase credentials missing on server' });
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
+  // SEC-005 / SEC-001: verify Supabase Auth JWT and require CEO or manager role.
+  const auth = await requireUser(req, { allowedTiers: ['ceo', 'manager'] });
+  if (auth.error) {
+    return res.status(auth.error.status).json({ error: auth.error.message });
+  }
+  const adminClient = auth.adminClient;
 
   try {
     // ── 1. GET: Fetch Statistics & Configuration ──────────────────────────────
@@ -144,8 +144,9 @@ export default async function handler(req, res) {
         query = query.eq('status', statusFilter);
       }
 
-      if (search) {
-        query = query.or(`legacy_id.ilike.%${search}%,email_normalized.ilike.%${search}%`);
+      const safeSearch = search.replace(/[^a-z0-9@._+-]/gi, '').slice(0, 100);
+      if (safeSearch) {
+        query = query.or(`legacy_id.ilike.%${safeSearch}%,email_normalized.ilike.%${safeSearch}%`);
       }
 
       query = query.order('created_at', { ascending: false }).range(offset, offset + limit - 1);
@@ -269,7 +270,7 @@ export default async function handler(req, res) {
     // ── 5. POST: Send Test Email to Admin ─────────────────────────────────────
     if (req.method === 'POST' && req.body?.action === 'send_test_email') {
       const adminEmail = (req.body?.admin_email || '').trim().toLowerCase();
-      if (!adminEmail || !adminEmail.includes('@')) {
+      if (!adminEmail || !EMAIL_RE.test(adminEmail)) {
         return res.status(400).json({ error: 'Valid admin email required for test dispatch' });
       }
 

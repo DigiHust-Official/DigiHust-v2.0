@@ -1,7 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,11 +71,18 @@ async function dispatchEmail({ to, subject, html, text }) {
 }
 
 export default async function handler(req, res) {
-  // 1. Authenticate Cron Request via CRON_SECRET header
-  const authHeader = req.headers['authorization'] || '';
-  const expectedSecret = process.env.CRON_SECRET;
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
 
-  if (expectedSecret && authHeader !== `Bearer ${expectedSecret}` && req.headers['x-cron-secret'] !== expectedSecret) {
+  // SEC-011: require Authorization: Bearer <CRON_SECRET>; fail closed if unset.
+  const expectedSecret = process.env.CRON_SECRET;
+  if (!expectedSecret || !expectedSecret.trim()) {
+    return res.status(500).json({ error: 'Cron not configured' });
+  }
+  const authHeader = typeof req.headers?.authorization === 'string' ? req.headers.authorization : '';
+  const providedSecret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  if (!providedSecret || !timingSafeEqualStr(providedSecret, expectedSecret)) {
     return res.status(401).json({ error: 'Unauthorized cron invocation' });
   }
 
