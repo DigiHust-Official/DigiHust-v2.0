@@ -5,7 +5,7 @@ import { Applicant, GroupId, UserRole } from '../../../types';
 import { StatusText, Tag } from '../../portal/ui';
 
 export const ApplicantWorkflowQueue: React.FC = () => {
-  const { applicants, groups, currentUser, approveApplicant, rejectApplicant, requestMoreInfoApplicant } = useApp();
+  const { applicants, groups, currentUser, approveApplicant, rejectApplicant, requestMoreInfoApplicant, resourcePagination, loadMoreResource } = useApp();
 
   const isManagement = currentUser?.role === 'management';
 
@@ -212,6 +212,19 @@ export const ApplicantWorkflowQueue: React.FC = () => {
               </motion.div>
             );
           })}
+        </div>
+      )}
+
+      {resourcePagination.applicants?.hasMore && (
+        <div className="pt-2 flex justify-center">
+          <button
+            type="button"
+            disabled={resourcePagination.applicants.loadingMore}
+            onClick={() => void loadMoreResource('applicants')}
+            className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-heading)] hover:border-[var(--brand-teal)] cursor-pointer disabled:opacity-50"
+          >
+            {resourcePagination.applicants.loadingMore ? 'Loading...' : 'Load more applicants'}
+          </button>
         </div>
       )}
 

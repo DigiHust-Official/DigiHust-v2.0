@@ -5,7 +5,7 @@ import {
   Trash2, Edit3, Lock, Unlock, Download, Link2, Filter,
   UploadCloud, FileCheck, Loader2
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
 import { dbService } from '../../lib/dbService';
 import { PERMISSIONS } from '../../lib/permissions';
 import { Certificate, CertificateType, User as UserType, GroupId } from '../../types';
@@ -30,8 +30,9 @@ export const CertificateManager: React.FC = () => {
   const { 
     certificates, users, currentTier, currentUser, groups, siteContent,
     attachMemberDriveDocument, toggleCertificateLock, toggleCertificateHidden,
-    updateCertificateDriveUrl, deleteCertificate, showToast 
+    updateCertificateDriveUrl, deleteCertificate, showToast, resourcePagination, loadMoreResource
   } = useApp();
+  useDataScope(['certificates', 'users', 'pinned_members']);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSquad, setSelectedSquad] = useState<string>('all');
@@ -847,6 +848,42 @@ export const CertificateManager: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {(resourcePagination.certificates?.hasMore || resourcePagination.users?.hasMore) && (
+            <div className="mt-3 flex items-center justify-center gap-3">
+              {resourcePagination.users?.hasMore && (
+                <button
+                  type="button"
+                  disabled={resourcePagination.users.loadingMore}
+                  onClick={() => void loadMoreResource('users')}
+                  className="px-4 py-2 border text-xs font-medium cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--p-surface)',
+                    borderColor: 'var(--p-border)',
+                    borderRadius: 'var(--p-radius-sm)',
+                    color: 'var(--p-text)',
+                  }}
+                >
+                  {resourcePagination.users.loadingMore ? 'Loading...' : 'Load more members'}
+                </button>
+              )}
+              {resourcePagination.certificates?.hasMore && (
+                <button
+                  type="button"
+                  disabled={resourcePagination.certificates.loadingMore}
+                  onClick={() => void loadMoreResource('certificates')}
+                  className="px-4 py-2 border text-xs font-medium cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--p-surface)',
+                    borderColor: 'var(--p-border)',
+                    borderRadius: 'var(--p-radius-sm)',
+                    color: 'var(--p-text)',
+                  }}
+                >
+                  {resourcePagination.certificates.loadingMore ? 'Loading...' : 'Load more certificates'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

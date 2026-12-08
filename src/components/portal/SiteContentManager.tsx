@@ -6,7 +6,7 @@ import {
   DollarSign, HelpCircle, Info, PhoneCall, ChevronRight, X, ShieldAlert, CheckCircle2,
   Mail, Download, Upload, Loader2, Award
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
 import { 
   SiteContent, SiteCaseStudy, SiteTestimonial, SiteServiceItem, 
   SiteTeamMember, SitePackage, SiteFAQ, SiteValueProp, SiteBlogPost, GroupId 
@@ -69,6 +69,7 @@ export const SiteContentManager: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     'hero' | 'valueProps' | 'caseStudies' | 'work' | 'testimonials' | 'services' | 'packages' | 'team' | 'blog' | 'faqs' | 'about' | 'contact' | 'images' | 'careers' | 'newsletter'
   >('hero');
+  useDataScope(activeTab === 'team' ? ['site_content', 'users'] : ['site_content']);
 
   const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
 

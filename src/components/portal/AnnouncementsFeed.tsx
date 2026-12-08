@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
 import { Announcement, AnnouncementScope, GroupId } from '../../types';
 import { PERMISSIONS } from '../../lib/permissions';
 import { PageHeader, Tag, EmptyState } from './ui';
 
 export const AnnouncementsFeed: React.FC = () => {
-  const { announcements, currentTier, currentUser, groups, postAnnouncement, deleteAnnouncement, showToast } = useApp();
+  const { announcements, currentTier, currentUser, groups, postAnnouncement, deleteAnnouncement, showToast, resourcePagination, loadMoreResource } = useApp();
+  useDataScope(['announcements']);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'global' | 'group'>('all');
   const [postModalOpen, setPostModalOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -235,6 +236,25 @@ export const AnnouncementsFeed: React.FC = () => {
               </div>
             );
           })
+        )}
+
+        {resourcePagination.announcements?.hasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={resourcePagination.announcements.loadingMore}
+              onClick={() => void loadMoreResource('announcements')}
+              className="px-4 py-2 border text-xs font-medium cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--portal-surface)',
+                borderColor: 'var(--portal-border)',
+                borderRadius: 'var(--portal-radius-sm)',
+                color: 'var(--portal-text)',
+              }}
+            >
+              {resourcePagination.announcements.loadingMore ? 'Loading...' : 'Load more announcements'}
+            </button>
+          </div>
         )}
       </div>
 

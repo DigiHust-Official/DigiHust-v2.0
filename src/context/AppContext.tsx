@@ -13,7 +13,33 @@ import {
 } from '../services/mockData';
 import { syncIdCounter } from '../lib/memberIdGenerator';
 import { getUserRoleTier, PERMISSIONS } from '../lib/permissions';
-import { dbService, setDbPreviewReadOnly } from '../lib/dbService';
+import {
+  dbService,
+  setDbPreviewReadOnly,
+  mapUserFromDb,
+  mapLeadFromDb,
+  mapProjectFromDb,
+  mapAssignmentFromDb,
+  mapCertFromDb,
+  mapAnnouncementFromDb,
+  mapAuditLogFromDb,
+  mapPayoutFromDb,
+  mapApplicantFromDb,
+  mapSettingsFromDb,
+} from '../lib/dbService';
+import {
+  DataResource,
+  PaginatedResource,
+  RealtimeTable,
+  RealtimeRowPayload,
+  ResourcePaginationState,
+  DEFAULT_PAGE_SIZE,
+  PUBLIC_ALLOWED_RESOURCES,
+  PAGINATED_RESOURCES,
+  resourceToRealtimeTable,
+  applyRealtimeRowChange,
+  mergeUniqueById,
+} from '../lib/dataScope';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { realtimeSync } from '../lib/realtimeSync';
 import { isPreviewReadOnlySession } from '../lib/previewAccounts';
@@ -53,9 +79,12 @@ interface AppContextType {
   siteContent: SiteContent;
   auditLogs: SecurityAuditLog[];
 
-  // Cloud sync state (LOGIC-009)
+  // Cloud sync & scoped pagination state (LOGIC-009 / PERF-001)
   cloudSyncStatus: CloudSyncStatus;
   retryCloudSync: () => void;
+  resourcePagination: Partial<Record<PaginatedResource, ResourcePaginationState>>;
+  loadMoreResource: (resource: PaginatedResource) => Promise<void>;
+  registerDataScope: (resources: DataResource[]) => () => void;
 
   // Real Auth Actions (Supabase Auth)
   loginWithEmail: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
@@ -298,12 +327,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     DEV_SEED ? INITIAL_AUDIT_LOGS : []
   );
 
-  // LOGIC-009: result of the last cloud fetch, so the portal can show "can't sync" + retry.
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(
-    isSupabaseConfigured ? 'syncing' : 'ok'
-  );
-  const syncCloudDataRef = useRef<((authenticatedOverride?: boolean) => Promise<void>) | null>(null);
+  // LOGIC-009 / PERF-001: result of the last scoped cloud fetch, so the portal can show "can't sync" + retry.
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('ok');
+  const [resourcePagination, setResourcePagination] = useState<Partial<Record<PaginatedResource, ResourcePaginationState>>>({});
+  const [activeRealtimeTables, setActiveRealtimeTables] = useState<RealtimeTable[]>([]);
   const authReqIdRef = useRef<number>(0);
+
+  const loadedResourcesRef = useRef<Set<DataResource>>(new Set());
+  const inFlightResourcesRef = useRef<Set<DataResource>>(new Set());
+  const failedResourcesRef = useRef<Set<DataResource>>(new Set());
+  const scopeCountsRef = useRef<Map<DataResource, number>>(new Map());
+  const isAuthenticatedRef = useRef<boolean>(isAuthenticated);
+  const isPreviewModeRef = useRef<boolean>(isPreviewMode);
+  isAuthenticatedRef.current = isAuthenticated;
+  isPreviewModeRef.current = isPreviewMode;
 
   // ── GLOBAL CUSTOM TOAST NOTIFICATION SYSTEM ─────────────────────────────────
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -351,6 +388,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setApplicants([]);
     setAuditLogs([]);
     setSettings(INITIAL_SETTINGS);
+    setResourcePagination({});
+    failedResourcesRef.current.clear();
+    for (const key of Array.from(loadedResourcesRef.current)) {
+      if (!PUBLIC_ALLOWED_RESOURCES.has(key)) {
+        loadedResourcesRef.current.delete(key);
+      }
+    }
+    for (const key of Array.from(inFlightResourcesRef.current)) {
+      if (!PUBLIC_ALLOWED_RESOURCES.has(key)) {
+        inFlightResourcesRef.current.delete(key);
+      }
+    }
   }, [cacheWriter]);
   useEffect(() => {
     const flushOnHide = () => {
@@ -365,16 +414,279 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, [cacheWriter]);
 
-  // Users whose base64 avatar upload is in progress, so overlapping syncs don't upload twice.
-  const avatarMigrationsRef = useRef<Set<string>>(new Set());
+  // ── PERF-001: Scoped Per-Page Data Loader, Pagination & Targeted Realtime ──
+  const ensureResources = useCallback(
+    async (
+      resources: DataResource[],
+      options?: { force?: boolean; authenticatedOverride?: boolean }
+    ) => {
+      if (!isSupabaseConfigured || !supabase || isPreviewModeRef.current) return;
+      const authed = options?.authenticatedOverride ?? isAuthenticatedRef.current;
+      const force = Boolean(options?.force);
 
-  // ── REAL-TIME HOT LOADING & MULTI-DEVICE MESH SYNCHRONIZER ───────────────
+      const needed = Array.from(new Set(resources)).filter((res) => {
+        if (!authed && !PUBLIC_ALLOWED_RESOURCES.has(res)) return false;
+        if (res === 'pinned_members' && loadedResourcesRef.current.has('site_content') && !force) {
+          return false;
+        }
+        if (inFlightResourcesRef.current.has(res)) return false;
+        if (!force && loadedResourcesRef.current.has(res)) return false;
+        return true;
+      });
+
+      if (needed.length === 0) return;
+
+      needed.forEach((res) => inFlightResourcesRef.current.add(res));
+      setCloudSyncStatus('syncing');
+
+      try {
+        await Promise.all(
+          needed.map(async (res) => {
+            try {
+              if (res === 'site_content') {
+                const { data, error } = await dbService.fetchSiteContent();
+                if (error) {
+                  failedResourcesRef.current.add(res);
+                  return;
+                }
+                failedResourcesRef.current.delete(res);
+                loadedResourcesRef.current.add(res);
+                if (data) {
+                  setSiteContent(sanitizeSiteContent({ ...DEFAULT_SITE_CONTENT, ...data }));
+                }
+                return;
+              }
+
+              if (res === 'pinned_members') {
+                const { ids, error } = await dbService.fetchPinnedMemberIds();
+                if (error) {
+                  failedResourcesRef.current.add(res);
+                  return;
+                }
+                failedResourcesRef.current.delete(res);
+                loadedResourcesRef.current.add(res);
+                if (ids) {
+                  setSiteContent((prev) => ({ ...prev, pinnedMemberIds: ids }));
+                }
+                return;
+              }
+
+              if (res === 'public_team') {
+                const data = await dbService.fetchPublicTeamMembers();
+                if (!data) {
+                  failedResourcesRef.current.add(res);
+                  return;
+                }
+                failedResourcesRef.current.delete(res);
+                loadedResourcesRef.current.add(res);
+                setPublicTeam(data);
+                return;
+              }
+
+              if (res === 'settings') {
+                const { data, error } = await dbService.fetchSettings();
+                if (error) {
+                  failedResourcesRef.current.add(res);
+                  return;
+                }
+                failedResourcesRef.current.delete(res);
+                loadedResourcesRef.current.add(res);
+                if (data) setSettings(data);
+                return;
+              }
+
+              if (PAGINATED_RESOURCES.has(res as PaginatedResource)) {
+                const pRes = res as PaginatedResource;
+                const result = await dbService.fetchTablePage(pRes, {
+                  page: 0,
+                  pageSize: DEFAULT_PAGE_SIZE,
+                });
+                if (result.error || !result.items) {
+                  failedResourcesRef.current.add(res);
+                  return;
+                }
+                failedResourcesRef.current.delete(res);
+                loadedResourcesRef.current.add(res);
+                setResourcePagination((prev) => ({
+                  ...prev,
+                  [pRes]: {
+                    page: result.page,
+                    pageSize: result.pageSize,
+                    hasMore: result.hasMore,
+                    loadingMore: false,
+                    totalCount: result.totalCount,
+                  },
+                }));
+
+                switch (pRes) {
+                  case 'users':
+                    setUsers(result.items);
+                    syncIdCounter(result.items);
+                    break;
+                  case 'leads':
+                    setLeads(result.items);
+                    break;
+                  case 'projects':
+                    setProjects(result.items);
+                    break;
+                  case 'assignments':
+                    setAssignments(result.items);
+                    break;
+                  case 'certificates':
+                    setCertificates(result.items);
+                    break;
+                  case 'announcements':
+                    setAnnouncements(result.items);
+                    break;
+                  case 'audit_logs':
+                    setAuditLogs(result.items);
+                    break;
+                  case 'payouts':
+                    setPayouts(result.items);
+                    break;
+                  case 'applicants':
+                    setApplicants(result.items);
+                    break;
+                }
+              }
+            } finally {
+              inFlightResourcesRef.current.delete(res);
+            }
+          })
+        );
+      } finally {
+        setCloudSyncStatus(failedResourcesRef.current.size > 0 ? 'error' : 'ok');
+      }
+    },
+    []
+  );
+
+  const loadMoreResource = useCallback(async (resource: PaginatedResource) => {
+    if (!isSupabaseConfigured || !supabase || !isAuthenticatedRef.current || isPreviewModeRef.current) {
+      return;
+    }
+    const currentMeta = resourcePagination[resource];
+    if (!currentMeta || !currentMeta.hasMore || currentMeta.loadingMore) return;
+
+    const nextPage = currentMeta.page + 1;
+    setResourcePagination((prev) => ({
+      ...prev,
+      [resource]: { ...currentMeta, loadingMore: true },
+    }));
+
+    const result = await dbService.fetchTablePage(resource, {
+      page: nextPage,
+      pageSize: currentMeta.pageSize,
+    });
+
+    if (result.error || !result.items) {
+      setResourcePagination((prev) => ({
+        ...prev,
+        [resource]: { ...currentMeta, loadingMore: false },
+      }));
+      return;
+    }
+
+    const incoming = result.items;
+    switch (resource) {
+      case 'users':
+        setUsers((prev) => {
+          const merged = mergeUniqueById(prev, incoming);
+          syncIdCounter(merged);
+          return merged;
+        });
+        break;
+      case 'leads':
+        setLeads((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'projects':
+        setProjects((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'assignments':
+        setAssignments((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'certificates':
+        setCertificates((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'announcements':
+        setAnnouncements((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'audit_logs':
+        setAuditLogs((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'payouts':
+        setPayouts((prev) => mergeUniqueById(prev, incoming));
+        break;
+      case 'applicants':
+        setApplicants((prev) => mergeUniqueById(prev, incoming));
+        break;
+    }
+
+    setResourcePagination((prev) => ({
+      ...prev,
+      [resource]: {
+        page: result.page,
+        pageSize: result.pageSize,
+        hasMore: result.hasMore,
+        loadingMore: false,
+        totalCount: result.totalCount,
+      },
+    }));
+  }, [resourcePagination]);
+
+  const recomputeRealtimeTables = useCallback(() => {
+    const tables = new Set<RealtimeTable>();
+    for (const [res, count] of scopeCountsRef.current.entries()) {
+      if (count <= 0) continue;
+      const tbl = resourceToRealtimeTable(res);
+      if (tbl) tables.add(tbl);
+    }
+    const sorted = Array.from(tables).sort();
+    setActiveRealtimeTables((prev) =>
+      prev.length === sorted.length && prev.every((t, i) => t === sorted[i]) ? prev : sorted
+    );
+  }, []);
+
+  const registerDataScope = useCallback(
+    (resources: DataResource[]) => {
+      const unique = Array.from(new Set(resources));
+      if (unique.length === 0) return () => {};
+
+      unique.forEach((res) => {
+        scopeCountsRef.current.set(res, (scopeCountsRef.current.get(res) || 0) + 1);
+      });
+      recomputeRealtimeTables();
+      void ensureResources(unique);
+
+      return () => {
+        unique.forEach((res) => {
+          const next = (scopeCountsRef.current.get(res) || 1) - 1;
+          if (next <= 0) {
+            scopeCountsRef.current.delete(res);
+          } else {
+            scopeCountsRef.current.set(res, next);
+          }
+        });
+        recomputeRealtimeTables();
+      };
+    },
+    [ensureResources, recomputeRealtimeTables]
+  );
+
+  // When auth transitions to signed-in on an already-mounted route, load any scoped resources immediately.
   useEffect(() => {
-    // 1. Subscribe to Real-Time Mesh Channel for instantaneous millisecond updates
+    if (!isAuthenticated || isPreviewMode) return;
+    const activeResources = Array.from(scopeCountsRef.current.keys());
+    if (activeResources.length > 0) {
+      void ensureResources(activeResources, { authenticatedOverride: true });
+    }
+  }, [isAuthenticated, isPreviewMode, ensureResources]);
+
+  // ── Cross-tab BroadcastChannel Mesh (no DB refetch on mount) ──────────────
+  useEffect(() => {
     const unsubscribeMesh = realtimeSync.subscribe((payload) => {
       if (payload.type === 'USERS_UPDATED' && Array.isArray(payload.data)) {
         setUsers(payload.data);
-        // Keep currentUser in sync with the new user list
         setCurrentUser((prev) => {
           if (!prev) return prev;
           const updated = payload.data.find((u: any) => u.id === prev.id);
@@ -397,145 +709,89 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     });
 
-    // 2. Authoritative Cloud Database Sync & Supabase Real-Time Channel
-    // RULE: Cloud Supabase is the single source of truth. Local localStorage is
-    //       only a display cache. We NEVER push localStorage back to cloud because
-    //       that would resurrect deleted members and override real cloud changes.
-    // LOGIC-009: a table that loaded replaces state even when empty; a table that
-    // failed keeps the local cache and marks the sync as failed (retry in the portal).
-    const syncCloudData = async (authenticatedOverride?: boolean) => {
-      if (!isSupabaseConfigured || !supabase) return;
-      try {
-        const cloudData = await dbService.fetchInitialData(
-          authenticatedOverride !== undefined ? { authenticated: authenticatedOverride } : undefined
-        );
-        if (!cloudData) {
-          setCloudSyncStatus('error');
-          return;
-        }
-
-        if (cloudData.publicTeam) {
-          setPublicTeam(cloudData.publicTeam);
-        }
-
-        // 1. USERS — Cloud is authoritative. Update state from cloud.
-        if (cloudData.users) {
-          setUsers(cloudData.users);
-          syncIdCounter(cloudData.users);
-          // Migrate any Base64 avatars to Supabase Storage in background (skip in UI preview mode).
-          // PERF-003: uploads run once per user at a time; the new URLs are saved in one request.
-          const inFlight = avatarMigrationsRef.current;
-          const toMigrate = cloudData.users.filter(
-            (u) => u?.avatarUrl?.startsWith('data:image/') && !inFlight.has(u.id)
-          );
-          if (!isPreviewMode && toMigrate.length > 0) {
-            toMigrate.forEach((u) => inFlight.add(u.id));
-            Promise.all(
-              toMigrate.map(async (cloudUser) => {
-                const url = await dbService.migrateBase64Avatar(cloudUser.id, cloudUser.avatarUrl);
-                return url && url !== cloudUser.avatarUrl ? { ...cloudUser, avatarUrl: url } : null;
-              })
-            )
-              .then(async (rows) => {
-                const updated = rows.filter((u): u is User => u !== null);
-                if (updated.length === 1) {
-                  await dbService.updateOwnProfile(updated[0].id, { avatarUrl: updated[0].avatarUrl });
-                } else if (updated.length > 1) {
-                  await dbService.updateUsers(updated);
-                }
-              })
-              .finally(() => toMigrate.forEach((u) => inFlight.delete(u.id)));
-          }
-        }
-
-        // 2. LEADS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.leads) {
-          setLeads(cloudData.leads);
-        }
-
-        // 3. PROJECTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.projects) {
-          setProjects(cloudData.projects);
-        }
-
-        // 4. ASSIGNMENTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.assignments) {
-          setAssignments(cloudData.assignments);
-        }
-
-        // 5. CERTIFICATES — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.certificates) {
-          setCertificates(cloudData.certificates);
-        }
-
-        // 6. ANNOUNCEMENTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.announcements) {
-          setAnnouncements(cloudData.announcements);
-        }
-
-        // 7. SITE CONTENT CMS — Cloud authoritative (STRICTLY READ-ONLY on mount)
-        // CRITICAL BUG FIX: NEVER push local or default content to the cloud on mount!
-        // An unauthenticated visitor, cold-start query timeout, or empty local cache
-        // must NEVER be allowed to overwrite production cloud CMS data with dummy templates.
-        if (cloudData.siteContent) {
-          setSiteContent(sanitizeSiteContent({ ...DEFAULT_SITE_CONTENT, ...cloudData.siteContent }));
-        }
-
-        // 8. AUDIT LOGS — Cloud authoritative
-        if (cloudData.auditLogs) {
-          setAuditLogs(cloudData.auditLogs);
-        }
-
-        // 9. PAYOUTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.payouts) {
-          setPayouts(cloudData.payouts);
-        }
-
-        // 10. APPLICANTS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.applicants) {
-          setApplicants(cloudData.applicants);
-        }
-
-        // 11. GLOBAL SETTINGS — Cloud authoritative (READ-ONLY on mount)
-        if (cloudData.settings) {
-          setSettings(cloudData.settings);
-        }
-
-        setCloudSyncStatus(cloudData.failed.length > 0 ? 'error' : 'ok');
-      } catch (err) {
-        console.warn('Cloud sync failed, using local cache fallback:', err);
-        setCloudSyncStatus('error');
-      }
-    };
-    syncCloudDataRef.current = syncCloudData;
-
-    // Initial mount sync (public-only if logged out)
-    syncCloudData();
-
     return () => {
       unsubscribeMesh();
     };
+  }, [resetPrivatePortalState]);
+
+  const applyRealtimeTableEvent = useCallback((table: RealtimeTable, payload: RealtimeRowPayload) => {
+    const eventType = String(payload?.eventType || '').toUpperCase();
+    switch (table) {
+      case 'users':
+        setUsers((prev) => applyRealtimeRowChange(prev, payload, mapUserFromDb));
+        if ((eventType === 'INSERT' || eventType === 'UPDATE') && payload?.new?.id) {
+          const mapped = mapUserFromDb(payload.new);
+          setCurrentUser((prev) => (prev && prev.id === mapped.id ? mapped : prev));
+        }
+        break;
+      case 'leads':
+        setLeads((prev) => applyRealtimeRowChange(prev, payload, mapLeadFromDb));
+        break;
+      case 'projects':
+        setProjects((prev) => applyRealtimeRowChange(prev, payload, mapProjectFromDb));
+        break;
+      case 'assignments':
+        setAssignments((prev) => applyRealtimeRowChange(prev, payload, mapAssignmentFromDb));
+        break;
+      case 'certificates':
+        setCertificates((prev) => applyRealtimeRowChange(prev, payload, mapCertFromDb));
+        break;
+      case 'announcements':
+        setAnnouncements((prev) => applyRealtimeRowChange(prev, payload, mapAnnouncementFromDb));
+        break;
+      case 'audit_logs':
+        setAuditLogs((prev) => applyRealtimeRowChange(prev, payload, mapAuditLogFromDb));
+        break;
+      case 'payouts':
+        setPayouts((prev) => applyRealtimeRowChange(prev, payload, mapPayoutFromDb));
+        break;
+      case 'applicants':
+        setApplicants((prev) => applyRealtimeRowChange(prev, payload, mapApplicantFromDb));
+        break;
+      case 'site_content':
+        if (
+          (eventType === 'INSERT' || eventType === 'UPDATE') &&
+          payload?.new?.id === 'primary_cms' &&
+          payload?.new?.data
+        ) {
+          setSiteContent(sanitizeSiteContent({ ...DEFAULT_SITE_CONTENT, ...payload.new.data }));
+        }
+        break;
+      case 'settings':
+        if (
+          (eventType === 'INSERT' || eventType === 'UPDATE') &&
+          payload?.new?.id === 'global'
+        ) {
+          setSettings(mapSettingsFromDb(payload.new));
+        }
+        break;
+    }
   }, []);
 
-  // Subscribe to Supabase Realtime only when authenticated (SEC-001)
+  // Subscribe to Supabase Realtime ONLY when authenticated AND ONLY for tables the active page uses.
+  const realtimeTablesKey = activeRealtimeTables.join(',');
   useEffect(() => {
     const sb = supabase;
-    if (!isSupabaseConfigured || !sb || !isAuthenticated || isPreviewMode) return;
-    const channel = sb
-      .channel('app-db-realtime-changes')
-      .on(
+    if (!isSupabaseConfigured || !sb || !isAuthenticated || isPreviewMode || !realtimeTablesKey) {
+      return;
+    }
+    const tables = realtimeTablesKey.split(',') as RealtimeTable[];
+    let channel = sb.channel(`portal-rt-${realtimeTablesKey}`);
+    for (const table of tables) {
+      channel = channel.on(
         'postgres_changes',
-        { event: '*', schema: 'public' },
-        () => {
-          syncCloudDataRef.current?.(true);
+        { event: '*', schema: 'public', table },
+        (payload) => {
+          applyRealtimeTableEvent(table, payload as RealtimeRowPayload);
         }
-      )
-      .subscribe();
+      );
+    }
+    channel.subscribe();
 
     return () => {
       sb.removeChannel(channel);
     };
-  }, [isAuthenticated, isPreviewMode]);
+  }, [isAuthenticated, isPreviewMode, realtimeTablesKey, applyRealtimeTableEvent]);
 
   // SEC-001 / SEC-013: Single source of truth for auth session & cross-tab sign-out via Supabase Auth
   useEffect(() => {
@@ -597,7 +853,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setCurrentUser(profile);
       setIsAuthenticated(true);
       setAuthLoading(false);
-      syncCloudDataRef.current?.(true);
     };
 
     sb.auth.getSession().then(({ data }) => {
@@ -619,10 +874,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [isPreviewMode, resetPrivatePortalState]);
 
   const retryCloudSync = useCallback(() => {
-    if (!syncCloudDataRef.current) return;
-    setCloudSyncStatus('syncing');
-    syncCloudDataRef.current();
-  }, []);
+    const activeResources = Array.from(scopeCountsRef.current.keys());
+    if (activeResources.length === 0) return;
+    void ensureResources(activeResources, { force: true });
+  }, [ensureResources]);
 
   // SEC-013: Only cache non-sensitive public CMS content locally (never users, leads, payouts, applicants, or audit logs).
   useEffect(() => {
@@ -724,7 +979,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setAuthError(null);
     setCurrentUser(profile);
     setIsAuthenticated(true);
-    syncCloudDataRef.current?.(true);
     return { success: true };
   };
 
@@ -2153,10 +2407,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     // Build on the LATEST content (commitSiteContent), not a possibly stale closure,
     // so pinning can never roll back newer CMS edits such as case studies.
     const newContent = commitSiteContent((prev) => ({ ...prev, pinnedMemberIds: pinnedIds }));
-    if (newContent && allowed) {
-      persistSiteContent(newContent);
-      realtimeSync.broadcast('CMS_UPDATED', newContent);
+    if (!newContent || !allowed) return;
+
+    // PERF-001: If only pinnedMemberIds was projected earlier, fetch full site_content before persisting
+    // so pinning never overwrites cloud CMS sections with local defaults.
+    if (!loadedResourcesRef.current.has('site_content') && isSupabaseConfigured && supabase && !isPreviewModeRef.current) {
+      void dbService.fetchSiteContent().then(({ data, error }) => {
+        if (error) {
+          showToast(
+            `Could not sync latest site content before saving pinned members (${error}).`,
+            'error',
+            'Save failed'
+          );
+          return;
+        }
+        if (data) loadedResourcesRef.current.add('site_content');
+        const merged = sanitizeSiteContent({
+          ...DEFAULT_SITE_CONTENT,
+          ...(data || siteContentRef.current),
+          pinnedMemberIds: pinnedIds,
+        });
+        siteContentRef.current = merged;
+        setSiteContent(merged);
+        persistSiteContent(merged);
+        realtimeSync.broadcast('CMS_UPDATED', merged);
+      });
+      return;
     }
+
+    persistSiteContent(newContent);
+    realtimeSync.broadcast('CMS_UPDATED', newContent);
   };
 
   // Applicant Actions
@@ -2279,6 +2559,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         auditLogs,
         cloudSyncStatus,
         retryCloudSync,
+        resourcePagination,
+        loadMoreResource,
+        registerDataScope,
 
         // Auth
         loginWithEmail,
@@ -2385,4 +2668,14 @@ export const useApp = () => {
     throw new Error('useApp must be used within an AppProvider');
   }
   return context;
+};
+
+export const useDataScope = (resources: DataResource[]) => {
+  const { registerDataScope } = useApp();
+  const key = Array.from(new Set(resources)).sort().join(',');
+
+  useEffect(() => {
+    if (!key) return;
+    return registerDataScope(key.split(',') as DataResource[]);
+  }, [key, registerDataScope]);
 };

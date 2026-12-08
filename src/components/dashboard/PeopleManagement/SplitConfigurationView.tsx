@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { useApp } from '../../../context/AppContext';
+import { useApp, useDataScope } from '../../../context/AppContext';
 import { User } from '../../../types';
 
 interface SplitConfigurationViewProps {
@@ -9,6 +9,7 @@ interface SplitConfigurationViewProps {
 
 export const SplitConfigurationView: React.FC<SplitConfigurationViewProps> = ({ onSelectUser }) => {
   const { settings, users, updateGlobalSettings, setUserSplitOverride, showToast } = useApp();
+  useDataScope(['settings', 'users']);
 
   const [mgmtPct, setMgmtPct] = useState(settings.defaultManagementSplitPct ?? settings.defaultManagementPct ?? 30);
   const [ldrPct, setLdrPct] = useState(settings.defaultLeaderSplitPct ?? settings.defaultLeaderPct ?? 20);

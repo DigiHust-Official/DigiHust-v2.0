@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
+import { DataResource } from '../../lib/dataScope';
 import { ForcePasswordReset } from './ForcePasswordReset';
 import { PERMISSIONS } from '../../lib/permissions';
 import { User, Certificate } from '../../types';
@@ -64,6 +65,25 @@ export const PortalDashboard: React.FC = () => {
   
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+
+  const dashboardResources = React.useMemo<DataResource[]>(() => {
+    if (!currentUser) return [];
+    if (isManagement) {
+      if (mgmtTab === 'directory') return ['users', 'leads', 'assignments', 'applicants', 'pinned_members'];
+      if (mgmtTab === 'leads') return ['leads', 'users', 'assignments', 'applicants', 'projects'];
+      if (mgmtTab === 'squads') return ['users', 'projects', 'leads', 'assignments', 'applicants'];
+      if (mgmtTab === 'sprints') return ['assignments', 'announcements', 'users', 'leads', 'applicants'];
+      return ['users', 'leads', 'assignments', 'applicants'];
+    }
+    return [
+      'assignments',
+      'certificates',
+      'announcements',
+      currentTier === 'group_leader' ? 'users' : 'public_team',
+    ];
+  }, [currentUser, isManagement, mgmtTab, currentTier]);
+
+  useDataScope(dashboardResources);
 
   if (!currentUser) {
     return (

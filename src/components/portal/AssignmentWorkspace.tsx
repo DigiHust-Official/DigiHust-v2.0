@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
+import { DataResource } from '../../lib/dataScope';
 import { emailService } from '../../lib/emailService';
 import { Assignment, PipelineStage, GroupId } from '../../types';
 import { PERMISSIONS, sanitizeAssignmentForUser } from '../../lib/permissions';
@@ -9,10 +10,16 @@ import { PageHeader, Tag, EmptyState, IdCell } from './ui';
 
 export const AssignmentWorkspace: React.FC = () => {
   const {
-    currentUser, currentTier, assignments, users, publicTeam, groups, leads,
+    currentUser, currentTier, assignments, users, publicTeam, groups,
     createAssignment, deleteAssignment, updateAssignmentStatus, addSubTask, toggleSubTask,
-    addMilestone, toggleMilestone, addAssignmentDeliverable, addAssignmentComment, showToast
+    addMilestone, toggleMilestone, addAssignmentDeliverable, addAssignmentComment, showToast,
+    resourcePagination, loadMoreResource
   } = useApp();
+  const usersScope: DataResource =
+    currentTier === 'ceo' || currentTier === 'manager' || currentTier === 'group_leader'
+      ? 'users'
+      : 'public_team';
+  useDataScope(['assignments', usersScope]);
 
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(assignments[0]?.id || '');
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -207,6 +214,22 @@ export const AssignmentWorkspace: React.FC = () => {
                 </div>
               );
             })}
+            {resourcePagination.assignments?.hasMore && (
+              <button
+                type="button"
+                disabled={resourcePagination.assignments.loadingMore}
+                onClick={() => void loadMoreResource('assignments')}
+                className="w-full py-2 border text-xs font-medium cursor-pointer disabled:opacity-50"
+                style={{
+                  backgroundColor: 'var(--portal-surface)',
+                  borderColor: 'var(--portal-border)',
+                  borderRadius: 'var(--portal-radius-sm)',
+                  color: 'var(--portal-text)',
+                }}
+              >
+                {resourcePagination.assignments.loadingMore ? 'Loading...' : 'Load more assignments'}
+              </button>
+            )}
           </div>
 
           {/* Right Column: Detailed Assignment View */}

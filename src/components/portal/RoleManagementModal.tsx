@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
 import { User as UserType, UserRoleTier, GroupId } from '../../types';
 
 interface RoleManagementModalProps {
@@ -10,6 +10,7 @@ interface RoleManagementModalProps {
 
 export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({ user, onClose }) => {
   const { currentTier, groups, updateUserRoleWithAuth, updateUserSquadWithAuth, auditLogs, showToast } = useApp();
+  useDataScope(currentTier === 'ceo' || currentTier === 'manager' ? ['audit_logs'] : []);
   const [selectedTier, setSelectedTier] = useState<UserRoleTier>(user.roleTier || 'member');
   const [selectedSquad, setSelectedSquad] = useState<GroupId | undefined>(user.groupId);
   const [reason, setReason] = useState('');

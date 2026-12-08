@@ -5,7 +5,7 @@ import {
   Pin,
   MoreHorizontal,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
 import { User as UserType, UserRoleTier, GroupId, Certificate } from '../../types';
 import { PERMISSIONS } from '../../lib/permissions';
 import { validateMemberEmail } from '../../lib/memberEmail';
@@ -33,9 +33,11 @@ import { realtimeSync } from '../../lib/realtimeSync';
 export const PeopleDirectoryView: React.FC = () => {
   const { 
     users, groups, currentTier, currentUser, sendBatchCredentials, 
-    auditLogs, createUserAccount, resetUserPasswordByCeo, toggleUserAccountStatus,
-    certificateTemplates, generateMemberCertificate, showToast, siteContent, updatePinnedMembers
+    createUserAccount, resetUserPasswordByCeo, toggleUserAccountStatus,
+    certificateTemplates, generateMemberCertificate, showToast, siteContent, updatePinnedMembers,
+    resourcePagination, loadMoreResource
   } = useApp();
+  useDataScope(['users', 'pinned_members']);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSquad, setSelectedSquad] = useState<string>('all');
@@ -545,6 +547,25 @@ export const PeopleDirectoryView: React.FC = () => {
               </section>
             );
           })
+        )}
+
+        {resourcePagination.users?.hasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={resourcePagination.users.loadingMore}
+              onClick={() => void loadMoreResource('users')}
+              className="px-4 py-2 border text-xs font-medium cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--p-surface)',
+                borderColor: 'var(--p-border)',
+                borderRadius: 'var(--p-radius-sm)',
+                color: 'var(--p-text)',
+              }}
+            >
+              {resourcePagination.users.loadingMore ? 'Loading...' : 'Load more members'}
+            </button>
+          </div>
         )}
       </div>
 

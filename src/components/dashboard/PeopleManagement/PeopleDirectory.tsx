@@ -28,7 +28,7 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
   onSelectUser,
   onOpenQuickInvite,
 }) => {
-  const { users, groups, currentUser, currentTier, deleteUserAccount, showToast, siteContent, updatePinnedMembers, changeUserStatus, reassignUserSquad } = useApp();
+  const { users, groups, currentUser, currentTier, deleteUserAccount, showToast, siteContent, updatePinnedMembers, changeUserStatus, reassignUserSquad, resourcePagination, loadMoreResource } = useApp();
 
   const isManagement = currentTier === 'ceo' || currentTier === 'manager' || currentUser?.role === 'management';
   const isLeader = currentTier === 'group_leader' || currentUser?.role === 'group_leader';
@@ -767,6 +767,25 @@ export const PeopleDirectory: React.FC<PeopleDirectoryProps> = ({
           </tbody>
         </table>
       </div>
+
+      {resourcePagination.users?.hasMore && (
+        <div className="pt-2 flex justify-center">
+          <button
+            type="button"
+            disabled={resourcePagination.users.loadingMore}
+            onClick={() => void loadMoreResource('users')}
+            className="px-4 py-2 border text-xs font-medium cursor-pointer disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--p-surface)',
+              borderColor: 'var(--p-border)',
+              borderRadius: 'var(--p-radius-sm)',
+              color: 'var(--p-text)',
+            }}
+          >
+            {resourcePagination.users.loadingMore ? 'Loading...' : 'Load more members'}
+          </button>
+        </div>
+      )}
 
       {/* Bulk Status Modal */}
       {bulkStatusModal && (

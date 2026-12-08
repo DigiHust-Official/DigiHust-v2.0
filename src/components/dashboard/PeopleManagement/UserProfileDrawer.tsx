@@ -4,7 +4,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../../../context/AppContext';
+import { useApp, useDataScope } from '../../../context/AppContext';
 import { User, UserRole, UserStatus, GroupId, SplitOverride } from '../../../types';
 import { PRESET_AVATARS, SHORT_INFO_MAX, isValidPortfolioUrl } from '../../portal/PortalNavbar';
 import { dbService } from '../../../lib/dbService';
@@ -31,6 +31,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
     deleteUserAccount,
     showToast,
   } = useApp();
+  useDataScope(user ? ['projects', 'payouts'] : []);
 
   const [activeTab, setActiveTab] = useState<'overview' | 'workload' | 'financials' | 'history' | 'notes' | 'documents'>('overview');
 

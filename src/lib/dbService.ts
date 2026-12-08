@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
+import { DEFAULT_PAGE_SIZE, PaginatedResource } from './dataScope';
 import { notificationService } from './notificationService';
 import { PREVIEW_STORAGE_KEY, isLocalPreviewAllowed } from './previewAccounts';
 import { validateImageFile } from './avatarValidation';
@@ -37,9 +38,66 @@ function leadInsertErrorMessage(error: { code?: string }): string {
   return 'We could not save your request. Please try again.';
 }
 
-// Explicit column list for `public.users` (SEC-001: omit legacy credential hash column).
+// Explicit column lists per table (SEC-001: omit legacy credential hash column; PERF-001: avoid select('*')).
 export const USER_SAFE_COLUMNS =
   'id, name, email, role, role_tier, group_id, title, avatar_url, specialties, status, join_year, bio, short_info, portfolio_url, phone, member_id, is_first_login, custom_permissions, auth_user_id, created_at, updated_at';
+
+export const LEAD_COLUMNS =
+  'id, client_name, email, company_name, scope_description, target_group_id, budget_range, timeline, referral_source, status, created_at, assigned_to';
+
+export const PROJECT_COLUMNS =
+  'id, lead_id, title, client_name, group_id, stage, total_budget, currency, client_deposit, split_type, custom_freelancer_share, custom_group_leader_share, custom_management_share, payout_released, start_date, target_delivery_date, completed_date, deliverables, created_at, updated_at';
+
+export const ASSIGNMENT_COLUMNS =
+  'id, project_id, title, description, assigned_to_user_id, status, deadline, payout_amount, currency, deliverables, submission_notes, submitted_at, comments, created_at';
+
+export const CERTIFICATE_COLUMNS =
+  'id, template_id, member_id, member_name, member_dgh_id, type, document_title, role_title, start_date, end_date, issued_date, status, client_name, project_details, issued_by, qr_code_url, duration_text, stipend_terms, evaluation_criteria, intro_paragraph, closing_paragraph, signatory_name, signatory_title, watermark_text, contact_email, contact_phone, contact_address, pdf_config, created_at';
+
+export const ANNOUNCEMENT_COLUMNS =
+  'id, title, content, scope, group_id, author_id, author_name, author_role, is_pinned, priority, created_at, expires_at';
+
+export const SITE_CONTENT_COLUMNS = 'id, data, updated_at';
+
+export const PINNED_MEMBERS_COLUMNS = 'id, pinnedMemberIds:data->pinnedMemberIds';
+
+export const AUDIT_LOG_COLUMNS =
+  'id, timestamp, actor_id, actor_name, actor_role, action, target_id, details';
+
+export const PAYOUT_COLUMNS =
+  'id, project_id, project_title, user_id, user_name, user_role, group_name, role_description, amount, share_pct, paid_at';
+
+export const APPLICANT_COLUMNS =
+  'id, name, email, phone, preferred_group_id, specialties, portfolio_url, digiskill_id, years_of_experience, bio, applied_at, status, rejection_reason, follow_up_notes';
+
+export const SETTINGS_COLUMNS =
+  'id, default_management_split_pct, default_leader_split_pct, default_freelancer_split_pct, auto_approve_leads, payout_hold_days, allow_independent_lead_gen, default_lead_gen_pct, min_freelancers_per_project, max_active_projects_per_freelancer, updated_at';
+
+export const NEWSLETTER_COLUMNS = 'id, email, created_at';
+
+export interface PageResult<T> {
+  items: T[] | null;
+  hasMore: boolean;
+  page: number;
+  pageSize: number;
+  totalCount: number | null;
+  error?: string;
+}
+
+const RESOURCE_QUERY_CONFIG: Record<
+  PaginatedResource,
+  { columns: string; orderBy: string; mapper: (row: any) => any }
+> = {
+  users: { columns: USER_SAFE_COLUMNS, orderBy: 'created_at', mapper: mapUserFromDb },
+  leads: { columns: LEAD_COLUMNS, orderBy: 'created_at', mapper: mapLeadFromDb },
+  projects: { columns: PROJECT_COLUMNS, orderBy: 'created_at', mapper: mapProjectFromDb },
+  assignments: { columns: ASSIGNMENT_COLUMNS, orderBy: 'created_at', mapper: mapAssignmentFromDb },
+  certificates: { columns: CERTIFICATE_COLUMNS, orderBy: 'created_at', mapper: mapCertFromDb },
+  announcements: { columns: ANNOUNCEMENT_COLUMNS, orderBy: 'created_at', mapper: mapAnnouncementFromDb },
+  audit_logs: { columns: AUDIT_LOG_COLUMNS, orderBy: 'timestamp', mapper: mapAuditLogFromDb },
+  payouts: { columns: PAYOUT_COLUMNS, orderBy: 'paid_at', mapper: mapPayoutFromDb },
+  applicants: { columns: APPLICANT_COLUMNS, orderBy: 'applied_at', mapper: mapApplicantFromDb },
+};
 
 // Row shape for `users` updates (omits `id` and `member_id` so updates cannot overwrite or reassign IDs).
 function userToUpdateRow(user: User): Record<string, any> {
@@ -98,133 +156,110 @@ export function isDbPreviewReadOnly(): boolean {
 }
 
 export const dbService = {
-  // ── 1. Fetch All Initial Application State ──
-  async fetchInitialData(options?: { authenticated?: boolean }) {
+  // ── 1. Scoped Per-Resource Fetchers (PERF-001) ──
+  async fetchSiteContent(): Promise<{ data: SiteContent | null; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { data: null };
+    try {
+      const { data, error } = await supabase
+        .from('site_content')
+        .select(SITE_CONTENT_COLUMNS)
+        .eq('id', 'primary_cms')
+        .single();
+      if (error) {
+        if (error.code === 'PGRST116') return { data: null };
+        console.warn('Supabase fetch failed for site_content:', error.message);
+        return { data: null, error: error.message };
+      }
+      return { data: (data?.data ?? null) as SiteContent | null };
+    } catch (err: any) {
+      console.warn('Supabase fetch failed for site_content:', err);
+      return { data: null, error: err?.message || 'Failed to fetch site content' };
+    }
+  },
+
+  async fetchPinnedMemberIds(): Promise<{ ids: string[] | null; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { ids: null };
+    try {
+      const { data, error } = await supabase
+        .from('site_content')
+        .select(PINNED_MEMBERS_COLUMNS)
+        .eq('id', 'primary_cms')
+        .single();
+      if (error) {
+        if (error.code === 'PGRST116') return { ids: null };
+        console.warn('Supabase fetch failed for pinned_members:', error.message);
+        return { ids: null, error: error.message };
+      }
+      const rawIds = (data as any)?.pinnedMemberIds;
+      return { ids: Array.isArray(rawIds) ? rawIds : [] };
+    } catch (err: any) {
+      console.warn('Supabase fetch failed for pinned_members:', err);
+      return { ids: null, error: err?.message || 'Failed to fetch pinned members' };
+    }
+  },
+
+  async fetchSettings(): Promise<{ data: GlobalAdminSettings | null; error?: string }> {
+    if (!isSupabaseConfigured || !supabase) return { data: null };
+    try {
+      const { data, error } = await supabase
+        .from('settings')
+        .select(SETTINGS_COLUMNS)
+        .eq('id', 'global')
+        .single();
+      if (error) {
+        if (error.code === 'PGRST116') return { data: null };
+        console.warn('Supabase fetch failed for settings:', error.message);
+        return { data: null, error: error.message };
+      }
+      return { data: data ? mapSettingsFromDb(data) : null };
+    } catch (err: any) {
+      console.warn('Supabase fetch failed for settings:', err);
+      return { data: null, error: err?.message || 'Failed to fetch settings' };
+    }
+  },
+
+  async fetchTablePage<T = any>(
+    resource: PaginatedResource,
+    opts?: { page?: number; pageSize?: number }
+  ): Promise<PageResult<T>> {
+    const page = Math.max(0, opts?.page ?? 0);
+    const pageSize = Math.max(1, opts?.pageSize ?? DEFAULT_PAGE_SIZE);
     if (!isSupabaseConfigured || !supabase) {
-      return null;
+      return { items: null, hasMore: false, page, pageSize, totalCount: null };
     }
 
+    const cfg = RESOURCE_QUERY_CONFIG[resource];
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+
     try {
-      let authenticated = options?.authenticated;
-      if (authenticated === undefined) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        authenticated = Boolean(sessionData?.session);
+      const { data, count, error } = await supabase
+        .from(resource)
+        .select(cfg.columns, { count: 'exact' })
+        .order(cfg.orderBy, { ascending: false })
+        .range(from, to);
+
+      if (error) {
+        console.warn(`Supabase fetch failed for ${resource}:`, error.message);
+        return { items: null, hasMore: false, page, pageSize, totalCount: null, error: error.message };
       }
 
-      if (!authenticated) {
-        // SEC-001 / SEC-002: unauthenticated visitors only load public CMS and safe public team cards.
-        const [cmsRes, teamRes] = await Promise.all([
-          supabase.from('site_content').select('*').eq('id', 'primary_cms').single(),
-          supabase.rpc('get_public_team_members'),
-        ]);
-        const failed: string[] = [];
-        const list = <T,>(table: string, res: { data: any[] | null; error: any }, map: (row: any) => T): T[] | null => {
-          if (res.error) {
-            console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
-            failed.push(table);
-            return null;
-          }
-          return (res.data || []).map((row) => map(row));
-        };
-        const single = (table: string, res: { data: any; error: any }): any | null => {
-          if (res.error) {
-            if (res.error.code !== 'PGRST116') {
-              console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
-              failed.push(table);
-            }
-            return null;
-          }
-          return res.data;
-        };
-        const cmsRow = single('site_content', cmsRes);
-        return {
-          users: null,
-          publicTeam: list('public_team', teamRes, mapPublicTeamMemberFromDb),
-          leads: null,
-          projects: null,
-          assignments: null,
-          certificates: null,
-          announcements: null,
-          siteContent: (cmsRow?.data ?? null) as SiteContent | null,
-          auditLogs: null,
-          payouts: null,
-          applicants: null,
-          settings: null,
-          failed,
-        };
-      }
+      const rows = data || [];
+      const items = rows.map((row) => cfg.mapper(row)) as T[];
+      const totalCount = typeof count === 'number' ? count : null;
+      const hasMore = totalCount !== null ? from + items.length < totalCount : items.length === pageSize;
 
-      const [
-        usersRes,
-        teamRes,
-        leadsRes,
-        projectsRes,
-        assignmentsRes,
-        certsRes,
-        announcementsRes,
-        cmsRes,
-        auditsRes,
-        payoutsRes,
-        applicantsRes,
-        settingsRes
-      ] = await Promise.all([
-        supabase.from('users').select(USER_SAFE_COLUMNS),
-        supabase.rpc('get_public_team_members'),
-        supabase.from('leads').select('*').order('created_at', { ascending: false }),
-        supabase.from('projects').select('*').order('created_at', { ascending: false }),
-        supabase.from('assignments').select('*').order('created_at', { ascending: false }),
-        supabase.from('certificates').select('*').order('created_at', { ascending: false }),
-        supabase.from('announcements').select('*').order('created_at', { ascending: false }),
-        supabase.from('site_content').select('*').eq('id', 'primary_cms').single(),
-        supabase.from('audit_logs').select('*').order('timestamp', { ascending: false }).limit(200),
-        supabase.from('payouts').select('*').order('paid_at', { ascending: false }),
-        supabase.from('applicants').select('*').order('applied_at', { ascending: false }),
-        supabase.from('settings').select('*').eq('id', 'global').single()
-      ]);
-
-      // LOGIC-009: a failed table is `null` and listed in `failed` (caller keeps its cache);
-      // a successful but empty table is `[]` (caller replaces its cache).
-      const failed: string[] = [];
-      const list = <T,>(table: string, res: { data: any[] | null; error: any }, map: (row: any) => T): T[] | null => {
-        if (res.error) {
-          console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
-          failed.push(table);
-          return null;
-        }
-        return (res.data || []).map((row) => map(row));
-      };
-      // Single-row reads: a missing row (PGRST116) is not a failure, the caller keeps its defaults.
-      const single = (table: string, res: { data: any; error: any }): any | null => {
-        if (res.error) {
-          if (res.error.code !== 'PGRST116') {
-            console.warn(`Supabase fetch failed for ${table}:`, res.error.message);
-            failed.push(table);
-          }
-          return null;
-        }
-        return res.data;
-      };
-      const cmsRow = single('site_content', cmsRes);
-      const settingsRow = single('settings', settingsRes);
-
+      return { items, hasMore, page, pageSize, totalCount };
+    } catch (err: any) {
+      console.warn(`Supabase fetch failed for ${resource}:`, err);
       return {
-        users: list('users', usersRes, mapUserFromDb),
-        publicTeam: list('public_team', teamRes, mapPublicTeamMemberFromDb),
-        leads: list('leads', leadsRes, mapLeadFromDb),
-        projects: list('projects', projectsRes, mapProjectFromDb),
-        assignments: list('assignments', assignmentsRes, mapAssignmentFromDb),
-        certificates: list('certificates', certsRes, mapCertFromDb),
-        announcements: list('announcements', announcementsRes, mapAnnouncementFromDb),
-        siteContent: (cmsRow?.data ?? null) as SiteContent | null,
-        auditLogs: list('audit_logs', auditsRes, (row) => row as SecurityAuditLog),
-        payouts: list('payouts', payoutsRes, mapPayoutFromDb),
-        applicants: list('applicants', applicantsRes, mapApplicantFromDb),
-        settings: settingsRow ? mapSettingsFromDb(settingsRow) : null,
-        failed,
+        items: null,
+        hasMore: false,
+        page,
+        pageSize,
+        totalCount: null,
+        error: err?.message || `Failed to fetch ${resource}`,
       };
-    } catch (err) {
-      console.warn('Supabase fetch failed, keeping local cache:', err);
-      return null;
     }
   },
 
@@ -452,26 +487,6 @@ export const dbService = {
     return res.url;
   },
 
-  // ── Convert Base64 avatar → upload to Supabase Storage → return URL ──
-  async migrateBase64Avatar(userId: string, base64DataUrl: string): Promise<string | null> {
-    if (previewReadOnlyMode) return null;
-    if (!isSupabaseConfigured || !supabase) return null;
-    if (!base64DataUrl.startsWith('data:image/')) return base64DataUrl; // already a URL
-    try {
-      const [header, data] = base64DataUrl.split(',');
-      const mime = header.match(/data:(image\/\w+)/)?.[1] || 'image/jpeg';
-      const ext = mime.split('/')[1] || 'jpg';
-      const binary = atob(data);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const file = new File([bytes], `${userId}.${ext}`, { type: mime });
-      return await dbService.uploadAvatar(userId, file);
-    } catch (err) {
-      console.error('Base64 migration failed:', err);
-      return null;
-    }
-  },
-
   // ── Document / Lead Attachment Upload (LOGIC-008: no private bucket in prod, no base64/public fallbacks) ──
   async uploadDocumentWithResult(_memberId: string, _certId: string, _file: File): Promise<{ url: string | null; error?: string }> {
     console.warn('LOGIC-008: Private documents storage bucket is not configured in production.');
@@ -633,7 +648,7 @@ export const dbService = {
           deliverables: project.deliverables || [],
           updated_at: new Date().toISOString()
         })
-        .select('*')
+        .select(PROJECT_COLUMNS)
         .single();
       if (error || !data) {
         console.error('Failed to insert project in Supabase:', error?.message);
@@ -723,7 +738,7 @@ export const dbService = {
     try {
       const payload = assignmentToDbPayload(assignment as Assignment, true);
       delete payload.id;
-      const { data, error } = await supabase.from('assignments').insert(payload).select('*').single();
+      const { data, error } = await supabase.from('assignments').insert(payload).select(ASSIGNMENT_COLUMNS).single();
       if (error || !data) {
         console.error('Failed to insert assignment in Supabase:', error?.message);
         return { success: false, error: error?.message || 'Failed to create assignment.' };
@@ -815,7 +830,7 @@ export const dbService = {
       };
       if (cert.qrCodeUrl) payload.qr_code_url = cert.qrCodeUrl;
 
-      const { data, error } = await supabase.from('certificates').insert(payload).select('*').single();
+      const { data, error } = await supabase.from('certificates').insert(payload).select(CERTIFICATE_COLUMNS).single();
       if (error || !data) {
         console.error('Failed to insert certificate in Supabase:', error?.message);
         return { success: false, error: error?.message || 'Failed to issue certificate.' };
@@ -927,7 +942,7 @@ export const dbService = {
           created_at: announcement.postedAt || new Date().toISOString(),
           expires_at: announcement.expiresAt || null
         })
-        .select('*')
+        .select(ANNOUNCEMENT_COLUMNS)
         .single();
       if (error || !data) {
         console.error('Failed to insert announcement in Supabase:', error?.message);
@@ -996,12 +1011,12 @@ export const dbService = {
           target_id: log.targetId || null,
           details: log.details
         })
-        .select('*')
+        .select(AUDIT_LOG_COLUMNS)
         .single();
       if (error || !data) {
         return { success: false, error: error?.message || 'Failed to record audit log.' };
       }
-      return { success: true, log: data as SecurityAuditLog };
+      return { success: true, log: mapAuditLogFromDb(data) };
     } catch (err: any) {
       console.error('Failed to insert audit log in Supabase:', err);
       return { success: false, error: err?.message || 'Network error' };
@@ -1024,7 +1039,7 @@ export const dbService = {
       const { data, error } = await supabase
         .from('payouts')
         .insert(payouts.map(payoutToInsertRow))
-        .select('*');
+        .select(PAYOUT_COLUMNS);
       if (error || !data) {
         console.error('Failed to insert payouts:', error?.message);
         return { success: false, error: error?.message || 'Failed to record payouts.' };
@@ -1163,13 +1178,18 @@ export const dbService = {
     return { success: true };
   },
 
-  async fetchNewsletterSubscribers(): Promise<Array<{ id: string; email: string; created_at: string }>> {
+  async fetchNewsletterSubscribers(opts?: { page?: number; pageSize?: number }): Promise<Array<{ id: string; email: string; created_at: string }>> {
     if (!isSupabaseConfigured || !supabase) return [];
+    const page = Math.max(0, opts?.page ?? 0);
+    const pageSize = Math.max(1, opts?.pageSize ?? DEFAULT_PAGE_SIZE);
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
     try {
       const { data, error } = await supabase
         .from('newsletter_subscribers')
-        .select('id, email, created_at')
-        .order('created_at', { ascending: false });
+        .select(NEWSLETTER_COLUMNS)
+        .order('created_at', { ascending: false })
+        .range(from, to);
       if (error) {
         console.warn('Failed to fetch newsletter subscribers from Supabase:', error.message);
         return [];
@@ -1256,7 +1276,7 @@ function assignmentToDbPayload(assignment: Assignment, includeProtectedFields: b
   return payload;
 }
 
-function mapPublicTeamMemberFromDb(row: any): User {
+export function mapPublicTeamMemberFromDb(row: any): User {
   const roleTier = (row.role_tier as UserRoleTier) || 'member';
   return {
     id: row.id,
@@ -1279,7 +1299,7 @@ function mapPublicTeamMemberFromDb(row: any): User {
   };
 }
 
-function mapUserFromDb(row: any): User {
+export function mapUserFromDb(row: any): User {
   const rawPerms = Array.isArray(row.custom_permissions) ? row.custom_permissions : [];
   const isCeoMaster = rawPerms.includes('ceo_master');
   const delegatedPermissions = rawPerms.filter((p: string) => p !== 'ceo_master');
@@ -1309,7 +1329,7 @@ function mapUserFromDb(row: any): User {
   };
 }
 
-function mapLeadFromDb(row: any): Lead {
+export function mapLeadFromDb(row: any): Lead {
   const phoneMatch = row.scope_description?.match(/Client Phone \/ WhatsApp:\s*([^\n\r]+)/i) || 
                      row.scope_description?.match(/Phone:\s*([^\n\r]+)/i);
   const clientPhone = row.client_phone || row.phone || (phoneMatch ? phoneMatch[1].trim() : undefined);
@@ -1332,7 +1352,7 @@ function mapLeadFromDb(row: any): Lead {
   };
 }
 
-function mapProjectFromDb(row: any): Project {
+export function mapProjectFromDb(row: any): Project {
   const totalValue = Number(row.total_budget || 0);
   const externalFee = Number(row.client_deposit || 0);
   return {
@@ -1363,7 +1383,7 @@ function mapProjectFromDb(row: any): Project {
   };
 }
 
-function mapAssignmentFromDb(row: any): Assignment {
+export function mapAssignmentFromDb(row: any): Assignment {
   let parsedDetails: any = {};
   if (row.submission_notes && typeof row.submission_notes === 'string') {
     try {
@@ -1400,7 +1420,7 @@ function mapAssignmentFromDb(row: any): Assignment {
   };
 }
 
-function mapCertFromDb(row: any): Certificate {
+export function mapCertFromDb(row: any): Certificate {
   const pdfConf = (row.pdf_config && typeof row.pdf_config === 'object') ? row.pdf_config : {};
   return {
     id: row.id,
@@ -1440,7 +1460,7 @@ function mapCertFromDb(row: any): Certificate {
   };
 }
 
-function mapAnnouncementFromDb(row: any): Announcement {
+export function mapAnnouncementFromDb(row: any): Announcement {
   return {
     id: row.id,
     title: row.title,
@@ -1456,7 +1476,20 @@ function mapAnnouncementFromDb(row: any): Announcement {
   };
 }
 
-function mapPayoutFromDb(row: any): Payout {
+export function mapAuditLogFromDb(row: any): SecurityAuditLog {
+  return {
+    id: row.id,
+    timestamp: row.timestamp || new Date().toISOString(),
+    actorId: row.actor_id || row.actorId || '',
+    actorName: row.actor_name || row.actorName || '',
+    actorRole: (row.actor_role || row.actorRole || 'member') as UserRoleTier,
+    action: row.action,
+    targetId: row.target_id ?? row.targetId ?? undefined,
+    details: row.details || '',
+  };
+}
+
+export function mapPayoutFromDb(row: any): Payout {
   return {
     id: row.id,
     projectId: row.project_id || '',
@@ -1472,7 +1505,7 @@ function mapPayoutFromDb(row: any): Payout {
   };
 }
 
-function mapApplicantFromDb(row: any): Applicant {
+export function mapApplicantFromDb(row: any): Applicant {
   return {
     id: row.id,
     name: row.name || '',
@@ -1491,7 +1524,7 @@ function mapApplicantFromDb(row: any): Applicant {
   };
 }
 
-function mapSettingsFromDb(row: any): GlobalAdminSettings {
+export function mapSettingsFromDb(row: any): GlobalAdminSettings {
   return {
     defaultManagementSplitPct: Number(row.default_management_split_pct ?? 20),
     defaultLeaderSplitPct: Number(row.default_leader_split_pct ?? 20),

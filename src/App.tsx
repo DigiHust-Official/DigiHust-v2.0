@@ -1,6 +1,7 @@
 import React, { useEffect, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { AppProvider } from './context/AppContext';
+import { AppProvider, useDataScope } from './context/AppContext';
+import { getPublicRouteResources } from './lib/dataScope';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { Navbar } from './components/layout/Navbar';
@@ -103,12 +104,19 @@ const PageContainer: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   );
 };
 
+const RouteDataScope: React.FC = () => {
+  const { pathname } = useLocation();
+  useDataScope(getPublicRouteResources(pathname));
+  return null;
+};
+
 export const App: React.FC = () => {
   return (
     <AppProvider>
       <ThemeProvider>
         <LanguageProvider>
           <Router>
+            <RouteDataScope />
             <ScrollToTop />
             <GlobalLoaderOverlay />
             <OfflineBanner />

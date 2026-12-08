@@ -6,7 +6,7 @@ import {
   Building, DollarSign, Shield, ChevronDown, ChevronUp, Copy, Check,
   Briefcase, Sparkles, RefreshCw, X, Phone, Settings, Zap, Send, Key, HelpCircle
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp, useDataScope } from '../../context/AppContext';
 import { Lead, GroupId, PipelineStage } from '../../types';
 import { notificationService } from '../../lib/notificationService';
 import { dbService } from '../../lib/dbService';
@@ -21,8 +21,11 @@ export const InboundLeadsManager: React.FC = () => {
     updateLeadStatus, 
     deleteLead, 
     reviewLeadToProject, 
-    showToast
+    showToast,
+    resourcePagination,
+    loadMoreResource
   } = useApp();
+  useDataScope(['leads', 'users']);
 
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterSquad, setFilterSquad] = useState<string>('all');
@@ -857,6 +860,19 @@ export const InboundLeadsManager: React.FC = () => {
               </motion.div>
             );
           })
+        )}
+
+        {resourcePagination.leads?.hasMore && (
+          <div className="pt-2 flex justify-center">
+            <button
+              type="button"
+              disabled={resourcePagination.leads.loadingMore}
+              onClick={() => void loadMoreResource('leads')}
+              className="px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-heading)] hover:border-[var(--brand-teal)] cursor-pointer disabled:opacity-50"
+            >
+              {resourcePagination.leads.loadingMore ? 'Loading...' : 'Load more leads'}
+            </button>
+          </div>
         )}
       </div>
 
