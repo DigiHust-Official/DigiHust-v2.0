@@ -156,7 +156,7 @@ interface AppContextType {
   resetSiteContent: () => void;
 
   // Applicant Workflow Actions
-  submitApplication: (applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>) => void;
+  submitApplication: (applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>) => Promise<{ success: boolean; error?: string }>;
   approveApplicant: (applicantId: string, role?: UserRole, targetGroupId?: GroupId) => Promise<{ success: boolean; error?: string }>;
   rejectApplicant: (applicantId: string, reason?: string) => void;
   requestMoreInfoApplicant: (applicantId: string, followUpNotes?: string) => void;
@@ -336,6 +336,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setLeads([]);
     setProjects([]);
     setAssignments([]);
+    setCertificates([]);
     setAnnouncements([]);
     setPayouts([]);
     setApplicants([]);
@@ -1738,7 +1739,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       postedAt: new Date().toISOString()
     };
     setAnnouncements(prev => [newAnnouncement, ...prev]);
-    dbService.upsertAnnouncement(newAnnouncement);
+    dbService.insertAnnouncement(newAnnouncement);
   };
 
   const deleteAnnouncement = (announcementId: string) => {
@@ -2157,7 +2158,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   // Applicant Actions
-  const submitApplication = (applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>) => {
+  const submitApplication = async (
+    applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>
+  ): Promise<{ success: boolean; error?: string }> => {
     const newApplicant: Applicant = {
       ...applicantData,
       id: `app-${Date.now()}`,
@@ -2165,7 +2168,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'pending'
     };
     setApplicants(prev => [newApplicant, ...prev]);
-    dbService.insertApplicant(newApplicant); // persist to cloud
+    const result = await dbService.insertApplicant(newApplicant);
+    if (!result.success) {
+      setApplicants(prev => prev.filter(a => a.id !== newApplicant.id));
+    }
+    return result;
   };
 
   const approveApplicant = async (

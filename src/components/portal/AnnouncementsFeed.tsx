@@ -23,7 +23,9 @@ export const AnnouncementsFeed: React.FC = () => {
   }
 
   const canPostGlobal = PERMISSIONS.canPostGlobalAnnouncement(currentTier);
-  const canPostGroup = PERMISSIONS.canPostGroupAnnouncement(currentTier, currentUser.groupId);
+  const canPostGroup =
+    Boolean(currentUser.groupId) &&
+    PERMISSIONS.canPostGroupAnnouncement(currentTier, currentUser.groupId, currentUser.groupId);
   const canPostAny = canPostGlobal || canPostGroup;
 
   const visibleAnnouncements = (announcements || []).filter((ann) => {
@@ -48,9 +50,17 @@ export const AnnouncementsFeed: React.FC = () => {
       return;
     }
 
+    const effectiveScope: AnnouncementScope = canPostGlobal ? scope : 'group';
+    const effectiveGroupId =
+      effectiveScope === 'group'
+        ? canPostGlobal
+          ? targetGroupId
+          : (currentUser.groupId || targetGroupId)
+        : undefined;
+
     postAnnouncement({
-      scope,
-      groupId: scope === 'group' ? targetGroupId : undefined,
+      scope: effectiveScope,
+      groupId: effectiveGroupId,
       title,
       body,
     });
@@ -113,7 +123,11 @@ export const AnnouncementsFeed: React.FC = () => {
           canPostAny ? (
             <button
               type="button"
-              onClick={() => setPostModalOpen(true)}
+              onClick={() => {
+                setScope(canPostGlobal ? 'global' : 'group');
+                setTargetGroupId(currentUser.groupId || 'tech');
+                setPostModalOpen(true);
+              }}
               className="px-3.5 py-2 text-xs font-medium cursor-pointer"
               style={{
                 borderRadius: 'var(--portal-radius-sm)',
@@ -273,15 +287,16 @@ export const AnnouncementsFeed: React.FC = () => {
                 </div>
               </div>
 
-              {scope === 'group' && (
+              {(scope === 'group' || !canPostGlobal) && (
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                     Select Target Squad
                   </label>
                   <select
-                    value={targetGroupId}
+                    value={canPostGlobal ? targetGroupId : (currentUser.groupId || targetGroupId)}
                     onChange={(e) => setTargetGroupId(e.target.value as GroupId)}
-                    className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none"
+                    disabled={!canPostGlobal}
+                    className="w-full bg-[var(--bg-page)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-heading)] focus:border-[var(--brand-teal)] focus:outline-none disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     {groups.map((g) => (
                       <option key={g.id} value={g.id}>{g.name}</option>

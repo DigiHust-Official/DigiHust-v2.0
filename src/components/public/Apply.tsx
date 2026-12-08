@@ -4,7 +4,7 @@ import { GroupId } from '../../types';
 import { Shield, CheckCircle2, Send, GraduationCap, Link2, FileText, User } from 'lucide-react';
 
 export const Apply: React.FC = () => {
-  const { groups, submitApplication } = useApp();
+  const { groups, submitApplication, showToast } = useApp();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -17,12 +17,14 @@ export const Apply: React.FC = () => {
   const [specialtiesText, setSpecialtiesText] = useState('React, Tailwind, Node.js');
   const [bio, setBio] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !digiskillId) return;
+    if (submitting || !name || !email || !digiskillId) return;
 
-    submitApplication({
+    setSubmitting(true);
+    const res = await submitApplication({
       name,
       email,
       phone,
@@ -34,6 +36,12 @@ export const Apply: React.FC = () => {
       specialties: specialtiesText.split(',').map(s => s.trim()).filter(Boolean),
       bio
     });
+    setSubmitting(false);
+
+    if (!res.success) {
+      showToast(res.error || 'Could not submit application. Please try again.', 'error', 'Submission Failed');
+      return;
+    }
 
     setSubmitted(true);
   };
@@ -166,10 +174,11 @@ export const Apply: React.FC = () => {
 
           <button 
             type="submit"
-            className="w-full py-3.5 rounded-2xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center space-x-2"
+            disabled={submitting}
+            className="w-full py-3.5 rounded-2xl bg-[var(--brand-teal)] hover:bg-[var(--brand-teal-hover)] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
           >
             <Send className="w-4 h-4" />
-            <span>Submit Membership Application</span>
+            <span>{submitting ? 'Submitting...' : 'Submit Membership Application'}</span>
           </button>
 
         </form>

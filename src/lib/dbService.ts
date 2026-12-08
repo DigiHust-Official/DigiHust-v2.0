@@ -823,6 +823,30 @@ export const dbService = {
   },
 
   // ── 7. Announcements CRUD ──
+  async insertAnnouncement(announcement: Announcement) {
+    if (previewReadOnlyMode) return;
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      const { error } = await supabase.from('announcements').insert({
+        id: announcement.id,
+        title: announcement.title,
+        content: announcement.content || announcement.body || '',
+        scope: announcement.scope || 'global',
+        group_id: announcement.groupId || null,
+        author_id: announcement.postedBy || FALLBACK_OWNER_USER_ID,
+        author_name: announcement.postedByName || FALLBACK_AUTHOR_NAME,
+        author_role: announcement.postedByRole || FALLBACK_AUTHOR_ROLE,
+        is_pinned: false,
+        priority: 'normal',
+        created_at: announcement.postedAt || new Date().toISOString(),
+        expires_at: announcement.expiresAt || null
+      });
+      if (error) console.error('Failed to insert announcement in Supabase:', error.message);
+    } catch (err) {
+      console.error('Failed to insert announcement in Supabase:', err);
+    }
+  },
+
   async upsertAnnouncement(announcement: Announcement) {
     if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
@@ -954,7 +978,7 @@ export const dbService = {
         specialties: applicant.specialties || [],
         portfolio_url: applicant.portfolioUrl || null,
         digiskill_id: applicant.digiskillId || null,
-        years_of_experience: applicant.yearsOfExperience || 0,
+        years_of_experience: Number(applicant.yearsOfExperience ?? applicant.experienceYears ?? 0) || 0,
         bio: applicant.bio || '',
         applied_at: applicant.appliedAt || new Date().toISOString(),
         status: 'pending',

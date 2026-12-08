@@ -71,7 +71,10 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
 
   const isManagement = currentUser.role === 'management';
   const isSelf = currentUser.id === user.id;
-  const canEdit = isManagement || isSelf;
+  const targetIsCeo = user.roleTier === 'ceo' || user.isCeoMaster === true;
+  const callerIsCeo = currentUser.roleTier === 'ceo' || currentUser.isCeoMaster === true;
+  const canManageTarget = isManagement && (!targetIsCeo || callerIsCeo);
+  const canEdit = canManageTarget || isSelf;
 
   // Pull active user projects
   const userProjects = projects.filter(
@@ -237,7 +240,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
             </div>
 
             {/* Quick Action Bar for Management */}
-            {isManagement && (
+            {canManageTarget && (
               <div className="flex flex-wrap items-center gap-2 mt-5 pt-4 border-t border-[var(--border-subtle)]/60">
                 <button
                   onClick={() => {
@@ -264,12 +267,14 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                 >
                   Edit Profile
                 </button>
-                <button
-                  onClick={handleDeleteMember}
-                  className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-xs font-bold text-rose-400 border border-rose-500/30 transition-colors cursor-pointer ml-auto"
-                >
-                  Remove Member
-                </button>
+                {!isSelf && (
+                  <button
+                    onClick={handleDeleteMember}
+                    className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-xs font-bold text-rose-400 border border-rose-500/30 transition-colors cursor-pointer ml-auto"
+                  >
+                    Remove Member
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -614,7 +619,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                   Internal Management Notes
                 </h4>
 
-                {isManagement && (
+                {canManageTarget && (
                   <form onSubmit={handleAddNote} className="flex gap-2">
                     <input
                       type="text"
@@ -651,7 +656,7 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                         </div>
                         <p className="text-[var(--text-body)] leading-relaxed">{note.text}</p>
                       </div>
-                      {isManagement && (
+                      {canManageTarget && (
                         <button
                           onClick={() => deleteUserNote(user.id, note.id)}
                           className="p-1 rounded text-[var(--text-dim)] hover:text-rose-400"
