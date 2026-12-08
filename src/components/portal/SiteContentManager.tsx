@@ -15,7 +15,6 @@ import { DEFAULT_SITE_CONTENT } from '../../services/mockData';
 import { PERMISSIONS } from '../../lib/permissions';
 import { AVAILABLE_SERVICE_ICONS, getServiceIcon } from '../../lib/serviceIcons';
 import { dbService } from '../../lib/dbService';
-import { compressAvatarFile } from '../../lib/utils';
 import { formatImageUrl, handleImageError } from '../../lib/imageUrlHelper';
 import { WorkContentTab } from './WorkContentTab';
 
@@ -113,23 +112,12 @@ export const SiteContentManager: React.FC = () => {
   const [uploadingTargetId, setUploadingTargetId] = useState<string | null>(null);
 
   const uploadAssetSafely = async (file: File, folder = 'site-assets'): Promise<string | null> => {
-    let finalUrl: string | null = null;
-    try {
-      finalUrl = await dbService.uploadSiteAsset(file, folder);
-    } catch (uploadErr) {
-      console.warn('Storage upload error, falling back to local compression:', uploadErr);
+    const res = await dbService.uploadSiteAssetWithResult(file, folder);
+    if (!res.url) {
+      showToast(res.error || 'Image upload failed. Use a valid JPEG/PNG/WebP/GIF under 5 MB.', 'error', 'Upload Failed');
+      return null;
     }
-
-    if (!finalUrl) {
-      // Fallback to client-side compressed base64 data URL
-      try {
-        finalUrl = await compressAvatarFile(file, 1200, 0.85);
-      } catch (compErr) {
-        console.error('Image compression failed:', compErr);
-      }
-    }
-
-    return finalUrl;
+    return res.url;
   };
 
   useEffect(() => {
@@ -309,17 +297,7 @@ export const SiteContentManager: React.FC = () => {
     if (!file) return;
     setIsUploadingIllustration(true);
     try {
-      let finalUrl: string | null = null;
-      try {
-        finalUrl = await dbService.uploadSiteAsset(file, 'contact');
-      } catch (uploadErr) {
-        console.warn('Storage upload error, falling back to local compression:', uploadErr);
-      }
-
-      if (!finalUrl) {
-        // Fallback to client-side compressed base64 data URL
-        finalUrl = await compressAvatarFile(file, 900, 0.85);
-      }
+      const finalUrl = await uploadAssetSafely(file, 'contact');
 
       if (finalUrl) {
         const updatedContact = {
@@ -342,8 +320,6 @@ export const SiteContentManager: React.FC = () => {
         } as any);
 
         showToast('Contact form illustration uploaded and saved live!', 'success');
-      } else {
-        showToast('Failed to process image file.', 'error');
       }
     } catch (err) {
       console.error('Illustration upload error:', err);

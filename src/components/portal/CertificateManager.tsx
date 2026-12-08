@@ -158,10 +158,12 @@ export const CertificateManager: React.FC = () => {
         // If file uploaded, upload to Supabase storage
         if (entry.sourceType === 'file' && entry.file) {
           const docId = `doc-${entry.type === 'offer_letter' ? 'off' : 'cert'}-${Math.random().toString(36).substring(2, 9)}`;
-          const uploadedUrl = await dbService.uploadDocument(selectedMemberForAttach.id, docId, entry.file);
-          if (uploadedUrl) {
-            finalUrl = uploadedUrl;
+          const uploadRes = await dbService.uploadDocumentWithResult(selectedMemberForAttach.id, docId, entry.file);
+          if (!uploadRes.url) {
+            showToast(uploadRes.error || 'Document upload failed. Please attach a Google Drive link instead.', 'error', 'Upload Unavailable');
+            return;
           }
+          finalUrl = uploadRes.url;
         }
 
         const finalTitle = entry.type === 'other' && entry.customType.trim() 
@@ -220,10 +222,12 @@ export const CertificateManager: React.FC = () => {
     try {
       let finalUrl = editDriveUrl.trim();
       if (editSourceType === 'file' && editFile) {
-        const uploadedUrl = await dbService.uploadDocument(editModalCert.memberId, editModalCert.id, editFile);
-        if (uploadedUrl) {
-          finalUrl = uploadedUrl;
+        const uploadRes = await dbService.uploadDocumentWithResult(editModalCert.memberId, editModalCert.id, editFile);
+        if (!uploadRes.url) {
+          showToast(uploadRes.error || 'Document upload failed. Please attach a Google Drive link instead.', 'error', 'Upload Unavailable');
+          return;
         }
+        finalUrl = uploadRes.url;
       }
 
       const isLocked = editVisibility !== 'released';

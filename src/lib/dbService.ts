@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
 import { notificationService } from './notificationService';
 import { PREVIEW_STORAGE_KEY, isLocalPreviewAllowed } from './previewAccounts';
+import { validateImageFile } from './avatarValidation';
 import {
   FALLBACK_OWNER_USER_ID,
   FALLBACK_LEADER_USER_ID,
@@ -433,27 +434,41 @@ export const dbService = {
   },
 
   // ── Upload Avatar to Supabase Storage → returns permanent public URL ──
-  async uploadAvatar(userId: string, file: File): Promise<string | null> {
-    if (previewReadOnlyMode) return null;
-    if (!isSupabaseConfigured || !supabase) return null;
+  async uploadAvatarWithResult(userId: string, file: File): Promise<{ url: string | null; error?: string }> {
+    if (previewReadOnlyMode) return { url: null, error: 'Uploads are disabled in preview mode.' };
+    if (!isSupabaseConfigured || !supabase) return { url: null, error: 'Storage is not configured.' };
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const path = `${userId}.${ext}`;
-      // upsert: replace if exists so the same path always reflects latest
+      const check = await validateImageFile(file);
+      if (!check.ok) {
+        return { url: null, error: check.error };
+      }
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const authUid = sessionData?.session?.user?.id;
+      if (!authUid) {
+        return { url: null, error: 'Please sign in again before uploading an avatar.' };
+      }
+
+      const safeUserId = (userId || 'avatar').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const path = `${authUid}/${safeUserId}.${check.ext}`;
       const { error } = await supabase.storage
         .from('avatars')
-        .upload(path, file, { upsert: true, contentType: file.type });
+        .upload(path, file, { upsert: true, contentType: check.mime });
       if (error) {
         console.error('Avatar upload error:', error.message);
-        return null;
+        return { url: null, error: error.message };
       }
       const { data } = supabase.storage.from('avatars').getPublicUrl(path);
-      // Append cache-buster so browsers immediately show the new image
-      return `${data.publicUrl}?t=${Date.now()}`;
-    } catch (err) {
+      return { url: `${data.publicUrl}?t=${Date.now()}` };
+    } catch (err: any) {
       console.error('Avatar upload failed:', err);
-      return null;
+      return { url: null, error: err?.message || 'Avatar upload failed.' };
     }
+  },
+
+  async uploadAvatar(userId: string, file: File): Promise<string | null> {
+    const res = await dbService.uploadAvatarWithResult(userId, file);
+    return res.url;
   },
 
   // ── Convert Base64 avatar → upload to Supabase Storage → return URL ──
@@ -476,81 +491,28 @@ export const dbService = {
     }
   },
 
-  // ── Upload Certificate / Offer Letter PDF to Supabase Storage ──
-  // Returns the permanent public URL, or Base64 data URL on fallback.
-  async uploadDocument(memberId: string, certId: string, file: File): Promise<string | null> {
-    if (!previewReadOnlyMode && isSupabaseConfigured && supabase) {
-      try {
-        const ext = file.name.split('.').pop()?.toLowerCase() || 'pdf';
-        const cleanMemberId = (memberId || 'general').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const cleanCertId = (certId || `doc-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
-        const path = `${cleanMemberId}/${cleanCertId}.${ext}`;
-        const { error } = await supabase.storage
-          .from('documents')
-          .upload(path, file, { upsert: true, contentType: file.type || 'application/pdf' });
-        if (!error) {
-          const { data } = supabase.storage.from('documents').getPublicUrl(path);
-          return `${data.publicUrl}?t=${Date.now()}`;
-        }
-        console.warn('Storage upload note (falling back to embedded file URL):', error.message);
-      } catch (err) {
-        console.warn('Storage upload error, falling back to embedded file URL:', err);
-      }
-    }
-
-    // Fallback to Data URL
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    });
+  // ── Document / Lead Attachment Upload (LOGIC-008: no private bucket in prod, no base64/public fallbacks) ──
+  async uploadDocumentWithResult(_memberId: string, _certId: string, _file: File): Promise<{ url: string | null; error?: string }> {
+    console.warn('LOGIC-008: Private documents storage bucket is not configured in production.');
+    return {
+      url: null,
+      error: 'Direct file upload is unavailable (no private documents bucket configured). Please paste a Google Drive link instead.',
+    };
   },
 
-  // ── Upload Client Lead Document / Brief to Storage ──
-  async uploadLeadAttachment(file: File): Promise<{ url: string; name: string } | null> {
+  async uploadDocument(memberId: string, certId: string, file: File): Promise<string | null> {
+    const res = await dbService.uploadDocumentWithResult(memberId, certId, file);
+    return res.url;
+  },
+
+  async uploadLeadAttachment(file: File): Promise<{ url: string; name: string; error?: string } | null> {
     if (!file) return null;
-    const name = file.name;
-    // 1. Try Supabase storage
-    if (!previewReadOnlyMode && isSupabaseConfigured && supabase) {
-      try {
-        const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
-        const cleanName = `lead-docs/${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
-        // Try uploading to 'documents' bucket
-        let { error } = await supabase.storage
-          .from('documents')
-          .upload(cleanName, file, { upsert: true, contentType: file.type || 'application/octet-stream' });
-        
-        if (!error) {
-          const { data } = supabase.storage.from('documents').getPublicUrl(cleanName);
-          return { url: `${data.publicUrl}?t=${Date.now()}`, name };
-        }
-
-        // Try avatars bucket fallback
-        const { error: avErr } = await supabase.storage
-          .from('avatars')
-          .upload(cleanName, file, { upsert: true, contentType: file.type || 'application/octet-stream' });
-        if (!avErr) {
-          const { data } = supabase.storage.from('avatars').getPublicUrl(cleanName);
-          return { url: `${data.publicUrl}?t=${Date.now()}`, name };
-        }
-      } catch (err) {
-        console.warn('Storage upload error for lead file:', err);
-      }
-    }
-
-    // 2. Base64 fallback if <= 4MB
-    if (file.size <= 4 * 1024 * 1024) {
-      const dataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-      });
-      if (dataUrl) return { url: dataUrl, name };
-    }
-
-    return { url: '', name };
+    console.warn('LOGIC-008: Private lead-attachments storage bucket is not configured in production.');
+    return {
+      url: '',
+      name: file.name,
+      error: 'Direct file attachment upload is unavailable (no private storage bucket configured). Please paste a shareable link in your project description instead.',
+    };
   },
 
   // ── 3. Leads CRUD ──
@@ -1104,41 +1066,37 @@ export const dbService = {
   },
 
   // ── 15. Site Assets Upload to Supabase Storage ──
-  async uploadSiteAsset(file: File, folder = 'site-assets'): Promise<string | null> {
-    if (previewReadOnlyMode) return null;
-    if (!isSupabaseConfigured || !supabase) return null;
+  async uploadSiteAssetWithResult(file: File, folder = 'site-assets'): Promise<{ url: string | null; error?: string }> {
+    if (previewReadOnlyMode) return { url: null, error: 'Uploads are disabled in preview mode.' };
+    if (!isSupabaseConfigured || !supabase) return { url: null, error: 'Storage is not configured.' };
     try {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
-      const cleanName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+      const check = await validateImageFile(file);
+      if (!check.ok) {
+        return { url: null, error: check.error };
+      }
+      const safeFolder = (folder || 'site-assets').replace(/[^a-zA-Z0-9_-]/g, '_') || 'site-assets';
+      const cleanName = `${safeFolder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${check.ext}`;
       const bucketName = 'avatars';
-
-      // Ensure valid image content type to satisfy Supabase storage bucket validation
-      const contentType = file.type && file.type.startsWith('image/')
-        ? file.type
-        : ext === 'jpg' || ext === 'jpeg'
-          ? 'image/jpeg'
-          : ext === 'png'
-            ? 'image/png'
-            : ext === 'webp'
-              ? 'image/webp'
-              : ext === 'svg'
-                ? 'image/svg+xml'
-                : 'image/jpeg';
 
       const { error } = await supabase.storage
         .from(bucketName)
-        .upload(cleanName, file, { upsert: true, contentType });
+        .upload(cleanName, file, { upsert: true, contentType: check.mime });
 
       if (error) {
         console.error('Asset upload error:', error.message);
-        return null;
+        return { url: null, error: error.message };
       }
       const { data } = supabase.storage.from(bucketName).getPublicUrl(cleanName);
-      return `${data.publicUrl}?t=${Date.now()}`;
-    } catch (err) {
+      return { url: `${data.publicUrl}?t=${Date.now()}` };
+    } catch (err: any) {
       console.error('Asset upload failed:', err);
-      return null;
+      return { url: null, error: err?.message || 'Asset upload failed.' };
     }
+  },
+
+  async uploadSiteAsset(file: File, folder = 'site-assets'): Promise<string | null> {
+    const res = await dbService.uploadSiteAssetWithResult(file, folder);
+    return res.url;
   }
 };
 

@@ -9,7 +9,6 @@ import { useApp } from '../../../context/AppContext';
 import { LanguageSelector } from '../../ui/LanguageSelector';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
 import { PERMISSIONS } from '../../../lib/permissions';
-import { compressAvatarFile } from '../../../lib/utils';
 import { dbService } from '../../../lib/dbService';
 import { UserRoleTier } from '../../../types';
 import {
@@ -902,21 +901,22 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                             if (!file) return;
                             try {
                               showToast('Uploading photo to cloud...', 'info');
-                              const cloudUrl = await dbService.uploadAvatar(currentUser.id, file);
-                              if (cloudUrl) {
-                                setProfileAvatarUrl(cloudUrl);
+                              const res = await dbService.uploadAvatarWithResult(currentUser.id, file);
+                              if (res.url) {
+                                setProfileAvatarUrl(res.url);
                                 showToast(
                                   'Photo uploaded to cloud! Visible on all devices.',
                                   'success'
                                 );
                               } else {
-                                const optimizedUrl = await compressAvatarFile(file, 320, 0.85);
-                                setProfileAvatarUrl(optimizedUrl);
-                                showToast('Photo loaded locally.', 'info');
+                                showToast(
+                                  res.error || 'Avatar upload failed. Use a valid JPEG/PNG/WebP/GIF under 5 MB.',
+                                  'error'
+                                );
                               }
                             } catch (err) {
                               console.error('Avatar upload error:', err);
-                              showToast('Failed to load image. Please try another.', 'error');
+                              showToast('Failed to upload image. Please try another.', 'error');
                             }
                           }}
                         />

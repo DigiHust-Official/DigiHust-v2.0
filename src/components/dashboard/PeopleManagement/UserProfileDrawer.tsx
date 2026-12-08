@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../../../context/AppContext';
 import { User, UserRole, UserStatus, GroupId, SplitOverride } from '../../../types';
 import { PRESET_AVATARS, SHORT_INFO_MAX, isValidPortfolioUrl } from '../../portal/PortalNavbar';
-import { compressAvatarFile } from '../../../lib/utils';
+import { dbService } from '../../../lib/dbService';
 import { IdCell, StatusText, Tag as NeutralTag, getDisplayRoleLabel, getUserStatusDisplay, formatJoinedDate } from '../../portal/ui';
 
 interface UserProfileDrawerProps {
@@ -329,13 +329,20 @@ export const UserProfileDrawer: React.FC<UserProfileDrawerProps> = ({ user, onCl
                                 const file = e.target.files?.[0];
                                 if (!file) return;
                                 try {
-                                  showToast('Optimizing and loading photo...', 'info');
-                                  const optimizedUrl = await compressAvatarFile(file, 320, 0.85);
-                                  setEditAvatarUrl(optimizedUrl);
-                                  showToast('Photo optimized & loaded successfully!', 'success');
+                                  showToast('Uploading photo to cloud...', 'info');
+                                  const res = await dbService.uploadAvatarWithResult(user.id, file);
+                                  if (res.url) {
+                                    setEditAvatarUrl(res.url);
+                                    showToast('Photo uploaded to cloud!', 'success');
+                                  } else {
+                                    showToast(
+                                      res.error || 'Avatar upload failed. Use a valid JPEG/PNG/WebP/GIF under 5 MB.',
+                                      'error'
+                                    );
+                                  }
                                 } catch (err) {
-                                  console.error('Photo optimization error:', err);
-                                  showToast('Failed to load image. Please try another.', 'error');
+                                  console.error('Avatar upload error:', err);
+                                  showToast('Failed to upload image. Please try another.', 'error');
                                 }
                               }}
                             />

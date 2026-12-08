@@ -726,15 +726,18 @@ export const Contact: React.FC = () => {
       let uploadedAttachmentName = '';
 
       if (form.file) {
-        try {
-          const uploadRes = await dbService.uploadLeadAttachment(form.file);
-          if (uploadRes?.url) {
-            uploadedAttachmentUrl = uploadRes.url;
-            uploadedAttachmentName = uploadRes.name;
-          }
-        } catch (uploadErr) {
-          console.warn('Lead file upload warning:', uploadErr);
+        const uploadRes = await dbService.uploadLeadAttachment(form.file);
+        if (!uploadRes?.url) {
+          showToast(
+            uploadRes?.error || 'Could not upload attachment. Please paste a link in your project description instead.',
+            'error',
+            'Attachment Upload Failed'
+          );
+          setIsSubmitting(false);
+          return;
         }
+        uploadedAttachmentUrl = uploadRes.url;
+        uploadedAttachmentName = uploadRes.name;
       }
 
       const effectiveBudget = getEffectiveBudget();
