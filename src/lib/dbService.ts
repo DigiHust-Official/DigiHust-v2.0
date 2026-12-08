@@ -337,22 +337,8 @@ export const dbService = {
     try {
       const payload = userToUpdateRow(user);
 
-      let { data, error } = await supabase.from('users').update(payload).eq('id', user.id).select('id');
-
-      // If short_info / portfolio_url columns don't exist yet (migration not applied), retry without them.
-      // Only for "missing column" errors — a CHECK violation (23514) on these columns must surface to the user.
-      if (
-        error &&
-        (error.code === 'PGRST204' || error.code === '42703') &&
-        /short_info|portfolio_url/.test(error.message || '')
-      ) {
-        console.warn('users.short_info / portfolio_url columns missing — apply supabase/migrations/20261126000000_user_profile_fields.sql. Saving profile without them.');
-        delete payload.short_info;
-        delete payload.portfolio_url;
-        const retry = await supabase.from('users').update(payload).eq('id', user.id).select('id');
-        data = retry.data;
-        error = retry.error;
-      }
+      // CODE-002: schema baseline + 20261126000000_user_profile_fields.sql include short_info & portfolio_url.
+      const { data, error } = await supabase.from('users').update(payload).eq('id', user.id).select('id');
 
       if (error) {
         console.error('Failed to update user in Supabase:', error.message);
@@ -532,24 +518,8 @@ export const dbService = {
         assigned_to: lead.submittedByUserId || null
       };
 
-      const phoneVal = lead.clientPhone || lead.phone;
-      if (phoneVal) {
-        payload.client_phone = phoneVal;
-      }
-
-      let { error } = await supabase.from('leads').insert(payload);
-      // Fallback if client_phone column doesn't exist in Supabase table schema
-      if (error && error.message?.includes('client_phone')) {
-        delete payload.client_phone;
-        payload.phone = phoneVal;
-        const retry1 = await supabase.from('leads').insert(payload);
-        error = retry1.error;
-        if (retry1.error && retry1.error.message?.includes('phone')) {
-          delete payload.phone;
-          const retry2 = await supabase.from('leads').insert(payload);
-          error = retry2.error;
-        }
-      }
+      // CODE-002: public.leads has no client_phone/phone column (LOGIC-002-A); phone stays in scope_description.
+      const { error } = await supabase.from('leads').insert(payload);
       if (error) {
         console.error('Failed to insert lead to Supabase:', error.message);
         return { success: false, error: leadInsertErrorMessage(error) };
@@ -1330,13 +1300,13 @@ export function mapUserFromDb(row: any): User {
 }
 
 export function mapLeadFromDb(row: any): Lead {
-  const phoneMatch = row.scope_description?.match(/Client Phone \/ WhatsApp:\s*([^\n\r]+)/i) || 
+  const phoneMatch = row.scope_description?.match(/Client Phone \/ WhatsApp:\s*([^\n\r]+)/i) ||
                      row.scope_description?.match(/Phone:\s*([^\n\r]+)/i);
-  const clientPhone = row.client_phone || row.phone || (phoneMatch ? phoneMatch[1].trim() : undefined);
+  const clientPhone = phoneMatch ? phoneMatch[1].trim() : undefined;
 
   return {
     id: row.id,
-    title: row.title || (row.scope_description ? row.scope_description.slice(0, 40) : `Inquiry from ${row.client_name}`),
+    title: row.scope_description ? row.scope_description.slice(0, 40) : `Inquiry from ${row.client_name}`,
     clientName: row.client_name || 'Client',
     clientEmail: row.email || '',
     clientCompany: row.company_name || '',
@@ -1355,17 +1325,18 @@ export function mapLeadFromDb(row: any): Lead {
 export function mapProjectFromDb(row: any): Project {
   const totalValue = Number(row.total_budget || 0);
   const externalFee = Number(row.client_deposit || 0);
+  // CODE-002: public.projects omits client_email, client_company, assigned_leader_*, brief, assignments, comments.
   return {
     id: row.id,
     leadId: row.lead_id,
     title: row.title || 'Client Project',
     clientName: row.client_name || 'Client',
-    clientEmail: row.client_email || '',
-    clientCompany: row.client_company || '',
+    clientEmail: '',
+    clientCompany: '',
     groupId: (row.group_id as GroupId) || 'tech',
-    assignedLeaderId: row.assigned_leader_id || FALLBACK_LEADER_USER_ID,
-    assignedLeaderName: row.assigned_leader_name || 'Squad Leader',
-    brief: row.brief || row.title || '',
+    assignedLeaderId: FALLBACK_LEADER_USER_ID,
+    assignedLeaderName: 'Squad Leader',
+    brief: row.title || '',
     totalValue,
     externalFee,
     netRevenue: totalValue - externalFee,
@@ -1374,10 +1345,10 @@ export function mapProjectFromDb(row: any): Project {
     splitManagementPct: Number(row.custom_management_share || 20),
     splitLeaderPct: Number(row.custom_group_leader_share || 20),
     splitFreelancerPct: Number(row.custom_freelancer_share || 60),
-    assignments: Array.isArray(row.assignments) ? row.assignments : [],
+    assignments: [],
     status: (row.stage as PipelineStage) || 'assigned',
     deliverables: Array.isArray(row.deliverables) ? row.deliverables : [],
-    comments: Array.isArray(row.comments) ? row.comments : [],
+    comments: [],
     createdAt: row.created_at || new Date().toISOString(),
     completedAt: row.completed_date || undefined
   };
@@ -1452,7 +1423,7 @@ export function mapCertFromDb(row: any): Certificate {
     contactAddress: row.contact_address,
     pdfConfig: row.pdf_config,
     // Custom cloud properties stored in pdf_config
-    driveUrl: pdfConf.driveUrl || row.drive_url || undefined,
+    driveUrl: pdfConf.driveUrl || undefined,
     isLocked: pdfConf.isLocked !== undefined ? Boolean(pdfConf.isLocked) : true,
     isHidden: Boolean(pdfConf.isHidden),
     releasedAt: pdfConf.releasedAt || undefined,
@@ -1468,10 +1439,10 @@ export function mapAnnouncementFromDb(row: any): Announcement {
     body: row.content || '',
     scope: row.scope || 'global',
     groupId: row.group_id,
-    postedBy: row.author_id || row.posted_by || FALLBACK_OWNER_USER_ID,
-    postedByName: row.author_name || row.posted_by_name || FALLBACK_AUTHOR_NAME,
-    postedByRole: (row.author_role || row.posted_by_role || FALLBACK_AUTHOR_ROLE) as UserRoleTier,
-    postedAt: row.created_at || row.posted_at || new Date().toISOString(),
+    postedBy: row.author_id || FALLBACK_OWNER_USER_ID,
+    postedByName: row.author_name || FALLBACK_AUTHOR_NAME,
+    postedByRole: (row.author_role || FALLBACK_AUTHOR_ROLE) as UserRoleTier,
+    postedAt: row.created_at || new Date().toISOString(),
     expiresAt: row.expires_at
   };
 }
