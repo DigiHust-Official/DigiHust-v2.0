@@ -9,7 +9,7 @@ import { PageHeader, Tag, EmptyState, IdCell } from './ui';
 
 export const AssignmentWorkspace: React.FC = () => {
   const {
-    currentUser, currentTier, assignments, users, groups, leads,
+    currentUser, currentTier, assignments, users, publicTeam, groups, leads,
     createAssignment, deleteAssignment, updateAssignmentStatus, addSubTask, toggleSubTask,
     addMilestone, toggleMilestone, addAssignmentDeliverable, addAssignmentComment, showToast
   } = useApp();
@@ -63,8 +63,9 @@ export const AssignmentWorkspace: React.FC = () => {
   const canViewClientInfo = PERMISSIONS.canViewFullClientRecord(currentTier);
 
   // Candidate members for squad (freelancers, specialists, interns)
-  const squadMembers = users.filter(u => u.groupId === newSquad && (u.role === 'freelancer' || u.roleTier === 'specialist' || u.roleTier === 'intern' || u.role === 'member'));
-  const squadLeaders = users.filter(u => u.groupId === newSquad && u.role === 'group_leader');
+  const rosterUsers = users.length > 1 ? users : (publicTeam.length > 0 ? publicTeam : users);
+  const squadMembers = rosterUsers.filter(u => u.groupId === newSquad && (u.role === 'freelancer' || u.roleTier === 'specialist' || u.roleTier === 'intern' || u.role === 'member'));
+  const squadLeaders = rosterUsers.filter(u => u.groupId === newSquad && u.role === 'group_leader');
 
   const handleCreateAssignmentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -316,7 +317,7 @@ export const AssignmentWorkspace: React.FC = () => {
                           <span>Squad Lead: {activeAssignment.assignedLeaderName}</span>
                         </p>
                         {activeAssignment.assignedMemberIds.map((mId) => {
-                          const mUser = users.find(u => u.id === mId);
+                          const mUser = rosterUsers.find(u => u.id === mId);
                           return (
                             <p key={mId} className="text-[var(--text-muted)] flex items-center gap-1.5 pl-3.5">
                               <span>• {mUser ? mUser.name : mId} ({mUser?.title})</span>
@@ -391,7 +392,7 @@ export const AssignmentWorkspace: React.FC = () => {
                       >
                         <option value="">Assign To...</option>
                         {activeAssignment.assignedMemberIds.map((mId) => {
-                          const u = users.find(user => user.id === mId);
+                          const u = rosterUsers.find(user => user.id === mId);
                           return <option key={mId} value={mId}>{u?.name || mId}</option>;
                         })}
                       </select>

@@ -92,6 +92,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
+  const canEditTitle = currentTier === 'ceo' || currentTier === 'manager' || currentUser?.role === 'management';
 
   useEffect(() => {
     if (currentUser) {
@@ -839,7 +840,7 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                   setProfileSaving(true);
                   const result = await updateUserProfile(currentUser.id, {
                     name: profileName,
-                    title: profileTitle,
+                    ...(canEditTitle ? { title: profileTitle } : {}),
                     avatarUrl: profileAvatarUrl || currentUser.avatarUrl,
                     phone: profilePhone,
                     bio: profileBio,
@@ -1032,16 +1033,22 @@ export const PortalLayout: React.FC<{ children: React.ReactNode }> = ({ children
                     </label>
                     <input
                       type="text"
-                      required
+                      required={canEditTitle}
+                      disabled={!canEditTitle}
                       value={profileTitle}
                       onChange={(e) => setProfileTitle(e.target.value)}
-                      className="w-full border px-3 py-2 text-xs focus:outline-none"
+                      className="w-full border px-3 py-2 text-xs focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
                       style={{
                         borderRadius: 'var(--portal-radius-sm)',
                         borderColor: 'var(--portal-border)',
                         color: 'var(--portal-text)',
                       }}
                     />
+                    {!canEditTitle && (
+                      <p className="text-[11px] mt-1" style={{ color: 'var(--portal-text-muted)' }}>
+                        Managed by leadership
+                      </p>
+                    )}
                   </div>
                 </div>
 

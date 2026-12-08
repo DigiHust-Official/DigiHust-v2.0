@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
@@ -8,6 +8,9 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '../../context/AppContext';
+import { dbService } from '../../lib/dbService';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { Certificate } from '../../types';
 import { SEOHead } from '../seo/SEOHead';
 import { CertificatePrintView } from '../ui/CertificatePrintView';
 import { 
@@ -19,13 +22,36 @@ import { safeUrl } from '../../lib/safeUrl';
 
 export const CertificateVerification: React.FC = () => {
   const { certId } = useParams<{ certId: string }>();
-  const { certificates, showToast } = useApp();
+  const { certificates, isAuthenticated, showToast } = useApp();
 
   const [viewMode, setViewMode] = useState<'letterhead' | 'registry'>('letterhead');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [rpcCert, setRpcCert] = useState<Certificate | null | undefined>(undefined);
+  const [loadingCert, setLoadingCert] = useState<boolean>(Boolean(certId && isSupabaseConfigured));
+
+  useEffect(() => {
+    let active = true;
+    if (!certId || !isSupabaseConfigured) {
+      setRpcCert(undefined);
+      setLoadingCert(false);
+      return;
+    }
+    setLoadingCert(true);
+    dbService.verifyCertificateById(certId).then(({ certificate }) => {
+      if (!active) return;
+      setRpcCert(certificate);
+      setLoadingCert(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [certId]);
 
   // Exact ID match only — never fall back to another record for an unknown ID.
-  const certificate = certId ? certificates.find(c => c.id === certId) : undefined;
+  const fallbackCert = certId ? certificates.find(c => c.id === certId) : undefined;
+  const certificate = isSupabaseConfigured
+    ? (rpcCert ?? (isAuthenticated ? fallbackCert : undefined))
+    : fallbackCert;
   const isValid = certificate?.status === 'valid';
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://digihust.com';
@@ -82,6 +108,17 @@ export const CertificateVerification: React.FC = () => {
     });
     return `https://www.linkedin.com/profile/add?${params.toString()}`;
   };
+
+  if (loadingCert && !certificate) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-body)] flex items-center justify-center p-4">
+        <div className="max-w-md w-full p-8 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center space-y-3">
+          <ShieldCheck className="w-10 h-10 text-[var(--brand-teal)] mx-auto animate-pulse" />
+          <p className="text-sm font-semibold text-[var(--text-heading)]">Verifying Credential...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!certificate) {
     return (

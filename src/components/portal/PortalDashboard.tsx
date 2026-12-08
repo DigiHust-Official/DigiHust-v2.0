@@ -18,7 +18,7 @@ import { BoxesLoader } from '../ui/BoxesLoader';
 
 export const PortalDashboard: React.FC = () => {
   const { 
-    currentUser, currentTier, users, groups, projects, assignments, 
+    currentUser, currentTier, users, publicTeam, groups, projects, assignments, 
     announcements, applicants, leads, certificates 
   } = useApp();
 
@@ -102,7 +102,8 @@ export const PortalDashboard: React.FC = () => {
   const myCompletedTasksCount = mySubTasks.filter(st => st.status === 'completed').length;
   const myPendingTasksCount = mySubTasks.filter(st => st.status !== 'completed').length;
   const mySquad = groups.find(g => g.id === currentUser.groupId);
-  const myLeader = users.find(u => (u.groupId === currentUser.groupId && u.role === 'group_leader') || u.id === mySquad?.leaderId);
+  const rosterPool = users.length > 1 ? users : (publicTeam.length > 0 ? publicTeam : users);
+  const myLeader = rosterPool.find(u => (u.groupId === currentUser.groupId && u.role === 'group_leader') || u.id === mySquad?.leaderId);
   const myAllCerts = (certificates || []).filter(c => c.memberId === currentUser.id);
   const myReleasedCerts = myAllCerts.filter(c => !c.isLocked);
   const myLockedCerts = myAllCerts.filter(c => c.isLocked && !c.isHidden);

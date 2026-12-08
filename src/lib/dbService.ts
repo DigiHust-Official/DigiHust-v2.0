@@ -2,7 +2,6 @@ import { supabase, isSupabaseConfigured } from './supabase';
 import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
 import { notificationService } from './notificationService';
 import { PREVIEW_STORAGE_KEY, isLocalPreviewAllowed } from './previewAccounts';
-import { PUBLIC_LEAD_ASSIGNED_TO } from '../config/siteConfig';
 import {
   FALLBACK_OWNER_USER_ID,
   FALLBACK_LEADER_USER_ID,
@@ -100,11 +99,10 @@ export const dbService = {
       }
 
       if (!authenticated) {
-        // SEC-001: unauthenticated visitors only load public CMS/certificate/settings data.
-        const [certsRes, cmsRes, settingsRes] = await Promise.all([
-          supabase.from('certificates').select('*').order('created_at', { ascending: false }),
+        // SEC-001 / SEC-002: unauthenticated visitors only load public CMS and safe public team cards.
+        const [cmsRes, teamRes] = await Promise.all([
           supabase.from('site_content').select('*').eq('id', 'primary_cms').single(),
-          supabase.from('settings').select('*').eq('id', 'global').single(),
+          supabase.rpc('get_public_team_members'),
         ]);
         const failed: string[] = [];
         const list = <T,>(table: string, res: { data: any[] | null; error: any }, map: (row: any) => T): T[] | null => {
@@ -126,25 +124,26 @@ export const dbService = {
           return res.data;
         };
         const cmsRow = single('site_content', cmsRes);
-        const settingsRow = single('settings', settingsRes);
         return {
           users: null,
+          publicTeam: list('public_team', teamRes, mapPublicTeamMemberFromDb),
           leads: null,
           projects: null,
           assignments: null,
-          certificates: list('certificates', certsRes, mapCertFromDb),
+          certificates: null,
           announcements: null,
           siteContent: (cmsRow?.data ?? null) as SiteContent | null,
           auditLogs: null,
           payouts: null,
           applicants: null,
-          settings: settingsRow ? mapSettingsFromDb(settingsRow) : null,
+          settings: null,
           failed,
         };
       }
 
       const [
         usersRes,
+        teamRes,
         leadsRes,
         projectsRes,
         assignmentsRes,
@@ -157,6 +156,7 @@ export const dbService = {
         settingsRes
       ] = await Promise.all([
         supabase.from('users').select(USER_SAFE_COLUMNS),
+        supabase.rpc('get_public_team_members'),
         supabase.from('leads').select('*').order('created_at', { ascending: false }),
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('assignments').select('*').order('created_at', { ascending: false }),
@@ -196,6 +196,7 @@ export const dbService = {
 
       return {
         users: list('users', usersRes, mapUserFromDb),
+        publicTeam: list('public_team', teamRes, mapPublicTeamMemberFromDb),
         leads: list('leads', leadsRes, mapLeadFromDb),
         projects: list('projects', projectsRes, mapProjectFromDb),
         assignments: list('assignments', assignmentsRes, mapAssignmentFromDb),
@@ -211,6 +212,39 @@ export const dbService = {
     } catch (err) {
       console.warn('Supabase fetch failed, keeping local cache:', err);
       return null;
+    }
+  },
+
+  // ── Public safe RPCs (SEC-002) ──
+  async fetchPublicTeamMembers(): Promise<User[] | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    try {
+      const { data, error } = await supabase.rpc('get_public_team_members');
+      if (error) {
+        console.warn('fetchPublicTeamMembers failed:', error.message);
+        return null;
+      }
+      return (data || []).map(mapPublicTeamMemberFromDb);
+    } catch (err) {
+      console.warn('fetchPublicTeamMembers failed:', err);
+      return null;
+    }
+  },
+
+  async verifyCertificateById(certId: string): Promise<{ certificate: Certificate | null; error?: string }> {
+    if (!certId || !isSupabaseConfigured || !supabase) {
+      return { certificate: null };
+    }
+    try {
+      const { data, error } = await supabase.rpc('verify_certificate', { p_cert_id: certId.trim() });
+      if (error) {
+        console.warn('verifyCertificateById failed:', error.message);
+        return { certificate: null, error: error.message };
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      return { certificate: row ? mapCertFromDb(row) : null };
+    } catch (err: any) {
+      return { certificate: null, error: err?.message || 'Verification lookup failed' };
     }
   },
 
@@ -328,6 +362,62 @@ export const dbService = {
       return firstError ? { success: false, error: firstError } : { success: true };
     } catch (err: any) {
       console.error('Failed to sync users to Supabase:', err);
+      return { success: false, error: err?.message || 'Database sync failed' };
+    }
+  },
+
+  async updateOwnProfile(userId: string, updates: Partial<User>): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: true };
+    if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
+    try {
+      const payload: Record<string, any> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (updates.name !== undefined) payload.name = updates.name;
+      if (updates.bio !== undefined) payload.bio = updates.bio || '';
+      if (updates.phone !== undefined) payload.phone = updates.phone || '';
+      if (updates.avatarUrl !== undefined) payload.avatar_url = updates.avatarUrl;
+      if (updates.shortInfo !== undefined) payload.short_info = updates.shortInfo || null;
+      if (updates.portfolioUrl !== undefined) payload.portfolio_url = updates.portfolioUrl || null;
+      if (updates.specialties !== undefined) payload.specialties = updates.specialties || [];
+
+      const { data, error } = await supabase
+        .from('users')
+        .update(payload)
+        .eq('id', userId)
+        .select('id');
+      if (error) {
+        console.error('Failed to update own profile:', error.message);
+        return { success: false, error: error.message };
+      }
+      if (!data || data.length === 0) {
+        return { success: false, error: 'Profile not found or not permitted.' };
+      }
+      return { success: true };
+    } catch (err: any) {
+      console.error('Failed to update own profile:', err);
+      return { success: false, error: err?.message || 'Database sync failed' };
+    }
+  },
+
+  async clearFirstLoginFlag(userId: string): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: true };
+    if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
+    try {
+      const { data, error } = await supabase
+        .from('users')
+        .update({ is_first_login: false, updated_at: new Date().toISOString() })
+        .eq('id', userId)
+        .select('id');
+      if (error) {
+        console.error('Failed to clear first-login flag:', error.message);
+        return { success: false, error: error.message };
+      }
+      if (!data || data.length === 0) {
+        return { success: false, error: 'Profile not found or not permitted.' };
+      }
+      return { success: true };
+    } catch (err: any) {
       return { success: false, error: err?.message || 'Database sync failed' };
     }
   },
@@ -626,39 +716,36 @@ export const dbService = {
   },
 
   // ── 5. Assignments CRUD ──
+  async insertAssignment(assignment: Assignment) {
+    if (previewReadOnlyMode) return;
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      const { error } = await supabase.from('assignments').insert(assignmentToDbPayload(assignment, true));
+      if (error) console.error('Failed to insert assignment in Supabase:', error.message);
+    } catch (err) {
+      console.error('Failed to insert assignment in Supabase:', err);
+    }
+  },
+
+  async updateAssignment(assignment: Assignment, options?: { isAdmin?: boolean }) {
+    if (previewReadOnlyMode) return;
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      const payload = assignmentToDbPayload(assignment, Boolean(options?.isAdmin));
+      delete payload.id;
+      delete payload.created_at;
+      const { error } = await supabase.from('assignments').update(payload).eq('id', assignment.id);
+      if (error) console.error('Failed to update assignment in Supabase:', error.message);
+    } catch (err) {
+      console.error('Failed to update assignment in Supabase:', err);
+    }
+  },
+
   async upsertAssignment(assignment: Assignment) {
     if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
-      await supabase.from('assignments').upsert({
-        id: assignment.id,
-        project_id: assignment.projectId || assignment.id,
-        title: assignment.sanitizedBrief?.title || 'Assignment Sprint',
-        description: assignment.sanitizedBrief?.scope || '',
-        assigned_to_user_id: assignment.assignedLeaderId || assignment.assignedMemberIds?.[0] || FALLBACK_OWNER_USER_ID,
-        status: assignment.status,
-        deadline: assignment.sanitizedBrief?.deadline || new Date().toISOString().split('T')[0],
-        payout_amount: assignment.totalBudget || 0,
-        currency: 'USD',
-        deliverables: assignment.deliverables || [],
-        submission_notes: JSON.stringify({
-          sanitizedBrief: assignment.sanitizedBrief,
-          subTasks: assignment.subTasks || [],
-          milestones: assignment.milestones || [],
-          assignedLeaderId: assignment.assignedLeaderId,
-          assignedLeaderName: assignment.assignedLeaderName,
-          assignedMemberIds: assignment.assignedMemberIds || [],
-          squad: assignment.squad,
-          clientName: assignment.clientName,
-          clientEmail: assignment.clientEmail,
-          clientCompany: assignment.clientCompany,
-          totalBudget: assignment.totalBudget,
-          createdBy: assignment.createdBy
-        }),
-        submitted_at: assignment.createdAt || new Date().toISOString(),
-        comments: assignment.comments || [],
-        created_at: assignment.createdAt || new Date().toISOString()
-      });
+      await supabase.from('assignments').upsert(assignmentToDbPayload(assignment, true));
     } catch (err) {
       console.error('Failed to upsert assignment in Supabase:', err);
     }
@@ -854,14 +941,14 @@ export const dbService = {
   },
 
   // ── 11. Applicants CRUD ──
-  async upsertApplicant(applicant: Applicant) {
-    if (previewReadOnlyMode) return;
-    if (!isSupabaseConfigured || !supabase) return;
+  async insertApplicant(applicant: Applicant): Promise<{ success: boolean; error?: string }> {
+    if (previewReadOnlyMode) return { success: true };
+    if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
-      const { error } = await supabase.from('applicants').upsert({
+      const { error } = await supabase.from('applicants').insert({
         id: applicant.id,
         name: applicant.name || '',
-        email: applicant.email || '',
+        email: (applicant.email || '').trim().toLowerCase(),
         phone: applicant.phone || '',
         preferred_group_id: applicant.preferredGroupId || 'tech',
         specialties: applicant.specialties || [],
@@ -870,14 +957,23 @@ export const dbService = {
         years_of_experience: applicant.yearsOfExperience || 0,
         bio: applicant.bio || '',
         applied_at: applicant.appliedAt || new Date().toISOString(),
-        status: applicant.status || 'pending',
-        rejection_reason: applicant.rejectionReason || null,
-        follow_up_notes: applicant.followUpNotes || null
+        status: 'pending',
+        rejection_reason: null,
+        follow_up_notes: null
       });
-      if (error) console.error('Failed to upsert applicant:', error.message);
-    } catch (err) {
-      console.error('Failed to upsert applicant in Supabase:', err);
+      if (error) {
+        console.error('Failed to insert applicant:', error.message);
+        return { success: false, error: error.message };
+      }
+      return { success: true };
+    } catch (err: any) {
+      console.error('Failed to insert applicant in Supabase:', err);
+      return { success: false, error: err?.message || 'Failed to submit application.' };
     }
+  },
+
+  async upsertApplicant(applicant: Applicant) {
+    await dbService.insertApplicant(applicant);
   },
 
   async updateApplicantStatus(applicantId: string, status: Applicant['status'], extra?: { rejectionReason?: string; followUpNotes?: string }) {
@@ -928,7 +1024,7 @@ export const dbService = {
     }
   },
 
-  // ── 13. Newsletter Subscriptions ──
+  // ── 13. Newsletter Subscriptions (SEC-009) ──
   async subscribeNewsletter(email: string): Promise<{ success: boolean; error?: string }> {
     if (previewReadOnlyMode) return { success: true };
     const cleanEmail = email.trim().toLowerCase();
@@ -936,49 +1032,26 @@ export const dbService = {
       return { success: false, error: 'Please enter a valid email address.' };
     }
 
-    const leadId = `lead-nl-${Date.now()}`;
-    const timestamp = new Date().toISOString();
-
-    // Persist to Supabase leads table (powers Portal Inbound Leads console)
     if (isSupabaseConfigured && supabase) {
       try {
-        const leadPayload = {
-          id: leadId,
-          client_name: 'Newsletter Subscriber',
-          email: cleanEmail,
-          company_name: 'Newsletter (Website Footer)',
-          scope_description: `Subscribed to DigiHust Engineering Playbooks & Insights newsletter via website footer.\nSubscriber Email: ${cleanEmail}\nTimestamp: ${new Date().toLocaleString()}`,
-          target_group_id: 'growth',
-          budget_range: 'Newsletter',
-          timeline: 'Ongoing',
-          referral_source: 'Website Footer Newsletter',
-          status: DB_LEAD_STATUS_NEW,
-          created_at: timestamp,
-          assigned_to: PUBLIC_LEAD_ASSIGNED_TO
-        };
-
-        // LOGIC-003: insert-only
-        const { error: leadErr } = await supabase.from('leads').insert(leadPayload);
-        if (leadErr) {
-          console.warn('Supabase lead record note:', leadErr.message);
-          return { success: false, error: leadInsertErrorMessage(leadErr) };
-        }
-      } catch (err) {
-        console.warn('Supabase lead sync note:', err);
-        return { success: false, error: 'Failed to subscribe. Please try again.' };
-      }
-
-      // 3. Attempt inserting into dedicated newsletter_subscribers table if created
-      try {
-        await supabase.from('newsletter_subscribers').insert({
+        const { error } = await supabase.from('newsletter_subscribers').insert({
           email: cleanEmail,
           source: 'footer',
-          created_at: timestamp,
         });
-      } catch {}
+        if (error) {
+          if (error.code === '23505') {
+            return { success: false, error: 'This email is already subscribed to our newsletter!' };
+          }
+          console.warn('Supabase newsletter insert error:', error.message);
+          return { success: false, error: 'We could not save your subscription. Please try again.' };
+        }
+      } catch (err) {
+        console.warn('Supabase newsletter sync note:', err);
+        return { success: false, error: 'Failed to subscribe. Please try again.' };
+      }
     }
 
-    // 4. Dispatch alert email to digihust@gmail.com
+    // Dispatch alert email (authenticated sessions only; public submissions still succeed above).
     try {
       await notificationService.dispatchNewsletterEmail(cleanEmail);
     } catch (notifErr) {
@@ -989,33 +1062,21 @@ export const dbService = {
   },
 
   async fetchNewsletterSubscribers(): Promise<Array<{ id: string; email: string; created_at: string }>> {
-    let cloudList: Array<{ id: string; email: string; created_at: string }> = [];
-    if (isSupabaseConfigured && supabase) {
-      try {
-        // Query dedicated table first
-        const { data, error } = await supabase
-          .from('newsletter_subscribers')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (!error && data && data.length > 0) {
-          cloudList = data;
-        } else {
-          // Fallback: Query leads table for newsletter records
-          const { data: leadData } = await supabase
-            .from('leads')
-            .select('id, email, created_at')
-            .eq('budget_range', 'Newsletter')
-            .order('created_at', { ascending: false });
-          if (leadData) {
-            cloudList = leadData.map(l => ({ id: l.id, email: l.email, created_at: l.created_at }));
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to fetch newsletter subscribers from Supabase:', err);
+    if (!isSupabaseConfigured || !supabase) return [];
+    try {
+      const { data, error } = await supabase
+        .from('newsletter_subscribers')
+        .select('id, email, created_at')
+        .order('created_at', { ascending: false });
+      if (error) {
+        console.warn('Failed to fetch newsletter subscribers from Supabase:', error.message);
+        return [];
       }
+      return data || [];
+    } catch (err) {
+      console.warn('Failed to fetch newsletter subscribers from Supabase:', err);
+      return [];
     }
-
-    return cloudList.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   },
 
   // ── 15. Site Assets Upload to Supabase Storage ──
@@ -1058,6 +1119,68 @@ export const dbService = {
 };
 
 // ── Helpers to map database column names to frontend camelCase types ──
+
+function assignmentToDbPayload(assignment: Assignment, includeProtectedFields: boolean): Record<string, any> {
+  const payload: Record<string, any> = {
+    title: assignment.sanitizedBrief?.title || 'Assignment Sprint',
+    description: assignment.sanitizedBrief?.scope || '',
+    status: assignment.status,
+    deadline: assignment.sanitizedBrief?.deadline || new Date().toISOString().split('T')[0],
+    deliverables: assignment.deliverables || [],
+    submission_notes: JSON.stringify({
+      sanitizedBrief: assignment.sanitizedBrief,
+      subTasks: assignment.subTasks || [],
+      milestones: assignment.milestones || [],
+      assignedLeaderId: assignment.assignedLeaderId,
+      assignedLeaderName: assignment.assignedLeaderName,
+      assignedMemberIds: assignment.assignedMemberIds || [],
+      squad: assignment.squad,
+      ...(includeProtectedFields
+        ? {
+            clientName: assignment.clientName,
+            clientEmail: assignment.clientEmail,
+            clientCompany: assignment.clientCompany,
+            totalBudget: assignment.totalBudget,
+          }
+        : {}),
+      createdBy: assignment.createdBy
+    }),
+    submitted_at: assignment.createdAt || new Date().toISOString(),
+    comments: assignment.comments || [],
+  };
+  if (includeProtectedFields) {
+    payload.id = assignment.id;
+    payload.project_id = assignment.projectId || assignment.id;
+    payload.assigned_to_user_id = assignment.assignedLeaderId || assignment.assignedMemberIds?.[0] || FALLBACK_OWNER_USER_ID;
+    payload.payout_amount = assignment.totalBudget || 0;
+    payload.currency = 'USD';
+    payload.created_at = assignment.createdAt || new Date().toISOString();
+  }
+  return payload;
+}
+
+function mapPublicTeamMemberFromDb(row: any): User {
+  const roleTier = (row.role_tier as UserRoleTier) || 'member';
+  return {
+    id: row.id,
+    name: row.name,
+    email: '',
+    role: (row.role as UserRole) || 'freelancer',
+    roleTier,
+    groupId: row.group_id as GroupId,
+    title: row.title || 'Specialist',
+    avatarUrl: row.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(row.name || 'User')}&background=1F7A8C&color=fff`,
+    specialties: Array.isArray(row.specialties) ? row.specialties : [],
+    status: row.status || 'active',
+    bio: row.bio || '',
+    shortInfo: row.short_info || '',
+    portfolioUrl: row.portfolio_url || '',
+    isCeoMaster: roleTier === 'ceo',
+    completedProjectsCount: 0,
+    totalEarnings: 0,
+    rating: 5.0,
+  };
+}
 
 function mapUserFromDb(row: any): User {
   const rawPerms = Array.isArray(row.custom_permissions) ? row.custom_permissions : [];

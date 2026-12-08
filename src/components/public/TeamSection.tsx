@@ -331,7 +331,7 @@ const SHEET_QUERY = '(max-width: 639.98px)';
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export const TeamSection: React.FC = () => {
-  const { siteContent, users } = useApp();
+  const { siteContent, publicTeam, users } = useApp();
   const [filter, setFilter] = useState<string>('All');
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -416,9 +416,10 @@ export const TeamSection: React.FC = () => {
 
   // Map real team members from Supabase with their original roles, titles, and bios
   const teamMembers: TeamMember[] = useMemo(() => {
-    if (!users || users.length === 0) return [];
+    const sourceUsers = publicTeam && publicTeam.length > 0 ? publicTeam : users;
+    if (!sourceUsers || sourceUsers.length === 0) return [];
 
-    return users
+    return sourceUsers
       .filter((u) => u && u.status === 'active')
       .map((u) => {
         const isExec = isCeoOrFounder(u);
@@ -491,8 +492,6 @@ export const TeamSection: React.FC = () => {
           bio,
           skills: u.specialties && u.specialties.length > 0 ? u.specialties : ['Digital Delivery'],
           img,
-          email: u.email,
-          phone: u.phone,
           digiskillBatch: u.digiskillBatch || undefined,
           // Short info; falls back to the member's own bio (never the generated one above)
           shortInfo:
@@ -504,7 +503,7 @@ export const TeamSection: React.FC = () => {
           isCeoMaster: u.isCeoMaster,
         };
       });
-  }, [users, pinnedIds]);
+  }, [publicTeam, users, pinnedIds]);
 
   // Sort helper: PINNED MEMBERS ALWAYS REMAIN ON TOP OF THEIR SECTION / CATEGORY
   const sortWithPinnedFirst = (list: TeamMember[]) => {

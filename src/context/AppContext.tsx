@@ -40,6 +40,7 @@ interface AppContextType {
   currentUser: User | null;
   currentTier: UserRoleTier;
   users: User[];
+  publicTeam: User[];
   groups: Group[];
   leads: Lead[];
   projects: Project[];
@@ -239,6 +240,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Private/PII datasets stay strictly in memory (SEC-013); never initialized from localStorage.
   const [users, setUsers] = useState<User[]>(() => (DEV_SEED ? INITIAL_USERS : []));
+  const [publicTeam, setPublicTeam] = useState<User[]>(() => (DEV_SEED ? INITIAL_USERS : []));
 
   // SEC-001: session and currentUser come exclusively from Supabase Auth (never localStorage).
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
@@ -402,6 +404,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           return;
         }
 
+        if (cloudData.publicTeam) {
+          setPublicTeam(cloudData.publicTeam);
+        }
+
         // 1. USERS — Cloud is authoritative. Update state from cloud.
         if (cloudData.users) {
           setUsers(cloudData.users);
@@ -420,7 +426,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 return url && url !== cloudUser.avatarUrl ? { ...cloudUser, avatarUrl: url } : null;
               })
             )
-              .then((rows) => dbService.upsertUsers(rows.filter((u): u is User => u !== null)))
+              .then(async (rows) => {
+                const updated = rows.filter((u): u is User => u !== null);
+                if (updated.length === 1) {
+                  await dbService.updateOwnProfile(updated[0].id, { avatarUrl: updated[0].avatarUrl });
+                } else if (updated.length > 1) {
+                  await dbService.upsertUsers(updated);
+                }
+              })
               .finally(() => toMigrate.forEach((u) => inFlight.delete(u.id)));
           }
         }
@@ -778,7 +791,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const updatedUser = { ...currentUser, forcePasswordChange: false };
     setUsers(prev => prev.map(u => u.id === currentUser.id ? updatedUser : u));
     setCurrentUser(updatedUser);
-    dbService.upsertUser(updatedUser);
+    await dbService.clearFirstLoginFlag(currentUser.id);
     return { success: true };
   };
 
@@ -1295,7 +1308,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!current) return;
     const updated = change(current);
     setAssignments(prev => prev.map(a => (a.id === assignmentId ? updated : a)));
-    dbService.upsertAssignment(updated);
+    const isAdmin = currentTier === 'ceo' || currentTier === 'manager' || currentUser?.role === 'management';
+    dbService.updateAssignment(updated, { isAdmin });
   };
 
   const createAssignment = (assignmentData: Omit<Assignment, 'id' | 'createdAt' | 'subTasks' | 'milestones' | 'deliverables' | 'comments'>) => {
@@ -1309,7 +1323,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString()
     };
     setAssignments(prev => [newAssignment, ...prev]);
-    dbService.upsertAssignment(newAssignment);
+    dbService.insertAssignment(newAssignment);
   };
 
   const updateAssignmentStatus = (assignmentId: string, newStatus: PipelineStage) => {
@@ -1760,6 +1774,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     realtimeSync.broadcast('PROFILE_UPDATED', { userId, updates: normalizedUpdates });
 
     if (!base) return { success: false, error: 'User not found.' };
+    const isAdmin = currentTier === 'ceo' || currentTier === 'manager' || currentUser?.role === 'management';
+    if (!isAdmin) {
+      return dbService.updateOwnProfile(userId, normalizedUpdates);
+    }
     return dbService.upsertUser({ ...base, ...normalizedUpdates });
   };
 
@@ -2147,7 +2165,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       status: 'pending'
     };
     setApplicants(prev => [newApplicant, ...prev]);
-    dbService.upsertApplicant(newApplicant); // persist to cloud
+    dbService.insertApplicant(newApplicant); // persist to cloud
   };
 
   const approveApplicant = async (
@@ -2237,6 +2255,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         currentUser,
         currentTier,
         users,
+        publicTeam,
         groups,
         leads,
         projects,

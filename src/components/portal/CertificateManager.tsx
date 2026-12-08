@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { dbService } from '../../lib/dbService';
+import { PERMISSIONS } from '../../lib/permissions';
 import { Certificate, CertificateType, User as UserType, GroupId } from '../../types';
 import { PageHeader, IdCell, StatusText, EmptyState, HIERARCHY_TIER_LABELS, getHierarchyBucket, sortUsersByHierarchy } from './ui';
 
@@ -1318,17 +1319,21 @@ export const CertificateManager: React.FC = () => {
               </div>
 
               <div className="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    deleteCertificate(editModalCert.id);
-                    setEditModalCert(null);
-                  }}
-                  className="px-3 py-2 rounded-xl bg-rose-500/10 text-rose-400 font-bold hover:bg-rose-500/20 text-xs flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
+                {PERMISSIONS.canRevokeCertificate(currentTier) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteCertificate(editModalCert.id);
+                      setEditModalCert(null);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-rose-500/10 text-rose-400 font-bold hover:bg-rose-500/20 text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
 
                 <div className="flex space-x-2">
                   <button
