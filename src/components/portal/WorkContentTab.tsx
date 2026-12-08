@@ -184,7 +184,7 @@ export const WorkContentTab: React.FC<WorkContentTabProps> = ({
   // Start Create
   const handleAddNew = () => {
     const newProj: Project = {
-      id: `proj-${Date.now()}`,
+      id: `proj-${crypto.randomUUID()}`,
       slug: '',
       category: 'Web Development',
       title: '',

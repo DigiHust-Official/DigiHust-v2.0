@@ -155,19 +155,20 @@ export const PeopleDirectoryView: React.FC = () => {
     setCustomClient('DigiHust Engineering Squad Core');
   };
 
-  const handleGenerateCertificateSubmit = (e: React.FormEvent) => {
+  const handleGenerateCertificateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!certModalUser) return;
 
     try {
       const tpl = certificateTemplates?.find(t => t.id === selectedTemplateId) || certificateTemplates?.[0];
-      const cert = generateMemberCertificate(certModalUser.id, tpl?.id || 'tpl-offer', {
+      const cert = await generateMemberCertificate(certModalUser.id, tpl?.id || 'tpl-offer', {
         roleTitle: customRoleTitle || certModalUser.title || 'Specialist',
         durationText: customDuration || '45 Days (Remote)',
         clientName: customClient || 'DigiHust Engineering Squad Core',
         documentTitle: tpl?.documentTitle || tpl?.name || 'Internship Offer Letter'
       });
 
+      if (!cert) return;
       setCertModalUser(null);
       setGeneratedCertPreview(cert);
     } catch (err) {

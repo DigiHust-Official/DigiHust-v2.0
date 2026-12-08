@@ -74,7 +74,7 @@ export const AssignmentWorkspace: React.FC = () => {
     const leader = newLeaderId ? users.find(u => u.id === newLeaderId) : null;
 
     createAssignment({
-      projectId: `proj-${Date.now()}`,
+      projectId: `proj-${crypto.randomUUID()}`,
       clientName: newClientName || 'Private Client',
       clientEmail: newClientEmail || 'client@domain.com',
       clientCompany: newClientCompany || 'Enterprise Client',

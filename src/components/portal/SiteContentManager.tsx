@@ -357,7 +357,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newCaseStudy.title || !newCaseStudy.slug) return;
     const item: SiteCaseStudy = {
-      id: `cs-${Date.now()}`,
+      id: `cs-${crypto.randomUUID()}`,
       slug: newCaseStudy.slug.toLowerCase().replace(/\s+/g, '-'),
       category: newCaseStudy.category || 'Web Development',
       title: newCaseStudy.title,
@@ -380,7 +380,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newTestimonial.name || !newTestimonial.quote) return;
     const item: SiteTestimonial = {
-      id: `t-${Date.now()}`,
+      id: `t-${crypto.randomUUID()}`,
       name: newTestimonial.name,
       role: newTestimonial.role || 'Executive',
       company: newTestimonial.company || 'Enterprise',
@@ -399,7 +399,7 @@ export const SiteContentManager: React.FC = () => {
     if (!newService.title) return;
     const generatedSlug = newService.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
     const item: SiteServiceItem = {
-      id: `s-${Date.now()}`,
+      id: `s-${crypto.randomUUID()}`,
       groupId: (newService.groupId as GroupId) || 'tech',
       title: newService.title,
       slug: newService.slug || generatedSlug,
@@ -440,7 +440,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newPackage.name || !newPackage.price) return;
     const item: SitePackage = {
-      id: `pkg-${Date.now()}`,
+      id: `pkg-${crypto.randomUUID()}`,
       name: newPackage.name,
       price: newPackage.price,
       desc: newPackage.desc || '',
@@ -459,7 +459,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newTeam.name) return;
     const item: SiteTeamMember = {
-      id: `tm-${Date.now()}`,
+      id: `tm-${crypto.randomUUID()}`,
       name: newTeam.name,
       role: newTeam.role || 'Specialist',
         roleTier: newTeam.roleTier,
@@ -478,7 +478,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newFAQ.question || !newFAQ.answer) return;
     const item: SiteFAQ = {
-      id: `faq-${Date.now()}`,
+      id: `faq-${crypto.randomUUID()}`,
       question: newFAQ.question,
       answer: newFAQ.answer,
       category: newFAQ.category || 'General'
@@ -493,7 +493,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newValueProp.title) return;
     const item: SiteValueProp = {
-      id: `vp-${Date.now()}`,
+      id: `vp-${crypto.randomUUID()}`,
       title: newValueProp.title,
       description: newValueProp.description || '',
       badge: newValueProp.badge || 'Advantage'
@@ -508,7 +508,7 @@ export const SiteContentManager: React.FC = () => {
     e.preventDefault();
     if (!newBlog.title || !newBlog.slug) return;
     const item: SiteBlogPost = {
-      id: `blog-${Date.now()}`,
+      id: `blog-${crypto.randomUUID()}`,
       slug: newBlog.slug.toLowerCase().replace(/\s+/g, '-'),
       title: newBlog.title,
       excerpt: newBlog.excerpt || '',

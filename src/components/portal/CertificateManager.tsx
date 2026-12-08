@@ -83,7 +83,7 @@ export const CertificateManager: React.FC = () => {
 
     setDocEntries([
       {
-        id: `entry-${Date.now()}-1`,
+        id: `entry-${crypto.randomUUID()}`,
         type: defaultType,
         customType: defaultType === 'other' ? 'Recommendation Letter' : '',
         title: defaultTitle,
@@ -104,7 +104,7 @@ export const CertificateManager: React.FC = () => {
     setDocEntries(prev => [
       ...prev,
       {
-        id: `entry-${Date.now()}-${prev.length + 1}`,
+        id: `entry-${crypto.randomUUID()}`,
         type: 'experience_certificate',
         customType: '',
         title: 'Official Certificate of Experience',
@@ -173,7 +173,7 @@ export const CertificateManager: React.FC = () => {
         const isLocked = entry.visibility !== 'released';
         const isHidden = entry.visibility === 'locked_hidden';
 
-        attachMemberDriveDocument(selectedMemberForAttach.id, {
+        const created = await attachMemberDriveDocument(selectedMemberForAttach.id, {
           type: entry.type === 'other' && entry.customType.trim() ? entry.customType.trim() : entry.type,
           documentTitle: finalTitle,
           driveUrl: finalUrl,
@@ -182,9 +182,10 @@ export const CertificateManager: React.FC = () => {
           durationText: entry.durationText.trim() || undefined,
           notes: entry.notes.trim() || undefined
         });
-        createdCount++;
+        if (created) createdCount++;
       }
 
+      if (createdCount === 0) return;
       showToast(`Successfully saved and synced ${createdCount} document(s) to cloud.`, 'success');
       setAttachModalOpen(false);
     } catch (err) {

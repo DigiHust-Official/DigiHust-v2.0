@@ -11,7 +11,7 @@ import {
   INITIAL_APPLICANTS, INITIAL_SETTINGS, INITIAL_ASSIGNMENTS, INITIAL_CERTIFICATES,
   INITIAL_ANNOUNCEMENTS, DEFAULT_SITE_CONTENT, INITIAL_AUDIT_LOGS, DEFAULT_CASE_STUDIES
 } from '../services/mockData';
-import { getNextMemberId, syncIdCounter } from '../lib/memberIdGenerator';
+import { syncIdCounter } from '../lib/memberIdGenerator';
 import { getUserRoleTier, PERMISSIONS } from '../lib/permissions';
 import { dbService, setDbPreviewReadOnly } from '../lib/dbService';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -112,9 +112,9 @@ interface AppContextType {
 
   // Certificate & Template Actions
   certificateTemplates: CertificateTemplate[];
-  issueCertificate: (certData: Omit<Certificate, 'id' | 'issuedDate' | 'status' | 'qrCodeUrl'>) => Certificate;
-  generateMemberCertificate: (memberId: string, templateId: string, overrides?: Partial<Certificate>) => Certificate;
-  attachMemberDriveDocument: (memberUserId: string, data: { type: CertificateType; documentTitle: string; driveUrl: string; isLocked?: boolean; isHidden?: boolean; durationText?: string; notes?: string }) => Certificate;
+  issueCertificate: (certData: Omit<Certificate, 'id' | 'issuedDate' | 'status' | 'qrCodeUrl'>) => Promise<Certificate | null>;
+  generateMemberCertificate: (memberId: string, templateId: string, overrides?: Partial<Certificate>) => Promise<Certificate | null>;
+  attachMemberDriveDocument: (memberUserId: string, data: { type: CertificateType; documentTitle: string; driveUrl: string; isLocked?: boolean; isHidden?: boolean; durationText?: string; notes?: string }) => Promise<Certificate | null>;
   toggleCertificateLock: (certId: string, isLocked: boolean) => void;
   toggleCertificateHidden: (certId: string, isHidden: boolean) => void;
   updateCertificateDriveUrl: (certId: string, driveUrl: string, documentTitle?: string, isLocked?: boolean, isHidden?: boolean) => void;
@@ -179,6 +179,15 @@ const LOCAL_STORAGE_KEY = 'digihust_clean_v6';
 // LOGIC-009: demo seed records (users, announcements, audit logs) only in dev builds.
 // Production starts empty until the cloud data loads.
 const DEV_SEED = import.meta.env.DEV;
+
+// LOGIC-005: UUID generator for UI/nested items and temporary optimistic keys.
+const newClientId = (prefix?: string): string => {
+  const uid =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  return prefix ? `${prefix}-${uid}` : uid;
+};
 
 export type CloudSyncStatus = 'syncing' | 'ok' | 'error';
 
@@ -309,7 +318,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     title?: string,
     duration: number = 3500
   ) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+    const id = newClientId('toast');
     const newToast: ToastMessage = { id, message, type, title, duration };
     setToasts(prev => [...prev, newToast]);
 
@@ -432,7 +441,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
                 if (updated.length === 1) {
                   await dbService.updateOwnProfile(updated[0].id, { avatarUrl: updated[0].avatarUrl });
                 } else if (updated.length > 1) {
-                  await dbService.upsertUsers(updated);
+                  await dbService.updateUsers(updated);
                 }
               })
               .finally(() => toMigrate.forEach((u) => inFlight.delete(u.id)));
@@ -859,6 +868,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return { success: true, newUser: createdUser };
   };
 
+  // LOGIC-005: record audit log with DB-generated UUID primary key.
+  const recordAuditLog = (entry: Omit<SecurityAuditLog, 'id' | 'timestamp'>) => {
+    const timestamp = new Date().toISOString();
+    const tempId = newClientId('audit-tmp');
+    const optimistic: SecurityAuditLog = { id: tempId, timestamp, ...entry };
+    setAuditLogs(prev => [optimistic, ...prev]);
+    dbService.insertAuditLog({ timestamp, ...entry }).then((res) => {
+      if (res.success && res.log) {
+        setAuditLogs(prev => prev.map(a => (a.id === tempId ? res.log! : a)));
+      }
+    });
+  };
+
   const deleteUserAccount = (targetUserId: string, reason: string = 'Account removed by Management'): { success: boolean; error?: string } => {
     if (!currentUser || (!PERMISSIONS.canDeleteUserAccount(currentTier) && currentUser.role !== 'management')) {
       return { success: false, error: 'Access Denied: Only CEO Master or Management authority can remove user accounts.' };
@@ -888,9 +910,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       realtimeSync.broadcast('CMS_UPDATED', updatedSiteContent);
     }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser.id,
       actorName: currentUser.name,
       actorRole: currentTier,
@@ -898,9 +918,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: targetUser.id,
       targetName: targetUser.name,
       details: `Permanently removed account for ${targetUser.name} (${targetUser.memberId}). Reason: ${reason}`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     showToast(`Removed member ${targetUser.name} from the platform database.`, 'success', 'Member Deleted');
     return { success: true };
@@ -924,9 +942,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, error: resetRes.message };
     }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser.id,
       actorName: currentUser.name,
       actorRole: currentTier,
@@ -934,9 +950,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: targetUser.id,
       targetName: targetUser.name,
       details: `CEO dispatched Supabase password recovery email for ${targetUser.name} (${targetUser.memberId}).`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return { success: true };
   };
@@ -952,11 +966,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const newStatus: UserStatus = targetUser.status === 'active' ? 'suspended' : 'active';
     const updatedUser: User = { ...targetUser, status: newStatus };
     setUsers(prev => prev.map(u => u.id === targetUserId ? updatedUser : u));
-    dbService.upsertUser(updatedUser);
+    dbService.updateUser(updatedUser);
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -964,9 +976,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: targetUser.id,
       targetName: targetUser.name,
       details: `Changed account status to ${newStatus}. Reason: ${reason}`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return { success: true };
   };
@@ -981,11 +991,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const updatedUser: User = { ...targetUser, delegatedPermissions: permissions };
     setUsers(prev => prev.map(u => u.id === targetUserId ? updatedUser : u));
-    dbService.upsertUser(updatedUser);
+    dbService.updateUser(updatedUser);
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -993,29 +1001,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: targetUserId,
       targetName: targetUser.name,
       details: `Delegated permissions updated: ${permissions.join(', ')}`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return { success: true };
   };
 
   // Lead Submission
   const submitLead = async (leadData: Omit<Lead, 'id' | 'createdAt' | 'status' | 'submittedByUserId' | 'submittedByUserName'>) => {
-    const newLead: Lead = {
+    const leadDraft: Omit<Lead, 'id'> = {
       ...leadData,
-      id: `lead-${Date.now()}`,
       status: settings.autoApproveLeads ? 'under_review' : 'new_lead',
       // LOGIC-006: public submission, never attributed to the device's current user
       submittedByUserId: PUBLIC_LEAD_ASSIGNED_TO ?? '',
       submittedByUserName: 'Website Visitor',
       createdAt: new Date().toISOString()
     };
-    setLeads(prev => [newLead, ...prev]);
-    const result = await dbService.insertLead(newLead);
+    const tempId = newClientId('lead-tmp');
+    const optimisticLead: Lead = { ...leadDraft, id: tempId };
+    setLeads(prev => [optimisticLead, ...prev]);
+    const result = await dbService.insertLead(leadDraft);
     if (!result.success) {
       // LOGIC-002: roll back the optimistic row; the caller shows the error
-      setLeads(prev => prev.filter(l => l.id !== newLead.id));
+      setLeads(prev => prev.filter(l => l.id !== tempId));
     }
     return result;
   };
@@ -1080,8 +1087,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const leader = users.find(u => u.id === assignedLeaderId);
     const netRevenue = totalValue - externalFee;
 
-    const newProject: Project = {
-      id: `proj-${Date.now()}`,
+    const projectDraft: Omit<Project, 'id'> = {
       leadId: lead.id,
       title: lead.title,
       clientName: lead.clientName,
@@ -1105,18 +1111,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       comments: [],
       createdAt: new Date().toISOString()
     };
+    const tempId = newClientId('proj-tmp');
+    const optimisticProject: Project = { ...projectDraft, id: tempId };
 
-    setProjects(prev => [newProject, ...prev]);
+    setProjects(prev => [optimisticProject, ...prev]);
     setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: 'assigned' } : l));
 
-    const projectResult = await dbService.upsertProject(newProject);
-    if (!projectResult.success) {
+    const projectResult = await dbService.insertProject(projectDraft);
+    if (!projectResult.success || !projectResult.project) {
       // LOGIC-002: nothing was saved; undo both optimistic changes and report
-      setProjects(prev => prev.filter(p => p.id !== newProject.id));
+      setProjects(prev => prev.filter(p => p.id !== tempId));
       setLeads(prev => prev.map(l => l.id === leadId ? { ...l, status: previousLeadStatus } : l));
       showToast(projectResult.error || 'The project could not be created. Please try again.', 'error', 'Conversion Failed');
-      return projectResult;
+      return { success: false, error: projectResult.error || 'Project could not be created.' };
     }
+
+    const savedProject: Project = {
+      ...optimisticProject,
+      id: projectResult.project.id,
+      createdAt: projectResult.project.createdAt,
+    };
+    setProjects(prev => prev.map(p => (p.id === tempId ? savedProject : p)));
 
     const leadResult = await dbService.updateLead(leadId, { status: 'assigned' });
     if (!leadResult.success) {
@@ -1142,7 +1157,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     const updated = change(previous);
     setProjects(prev => prev.map(p => (p.id === projectId ? updated : p)));
-    const result = await dbService.upsertProject(updated);
+    const result = await dbService.updateProject(updated);
     if (!result.success) {
       // Roll back only if nothing replaced this project in the meantime
       setProjects(prev => prev.map(p => (p === updated ? previous : p)));
@@ -1196,7 +1211,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const addDeliverable = (projectId: string, title: string, linkUrl?: string, notes?: string) => {
     const newDeliverable: Deliverable = {
-      id: `del-${Date.now()}`,
+      id: newClientId('del'),
       title,
       linkUrl,
       submittedByUserId: currentUser?.id || '',
@@ -1216,7 +1231,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const addComment = (projectId: string, text: string) => {
     const newComment: Comment = {
-      id: `c-${Date.now()}`,
+      id: newClientId('c'),
       userId: currentUser?.id || '',
       userName: currentUser?.name || 'System',
       userAvatar: currentUser?.avatarUrl,
@@ -1230,7 +1245,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!current) return;
     const updated = { ...current, comments: [...current.comments, newComment] };
     setProjects(prev => prev.map(p => (p.id === projectId ? updated : p)));
-    dbService.upsertProject(updated);
+    dbService.updateProject(updated);
   };
 
   const releaseProjectPayout = (projectId: string) => {
@@ -1244,12 +1259,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const mgmtAmount = (netRev * project.splitManagementPct) / 100;
     const leaderAmount = (netRev * project.splitLeaderPct) / 100;
     const freelancerPool = (netRev * project.splitFreelancerPct) / 100;
+    const paidAt = new Date().toISOString();
 
-    const newPayouts: Payout[] = [];
+    const payoutDrafts: Array<Omit<Payout, 'id'>> = [];
 
     // Management share
-    newPayouts.push({
-      id: `pay-${Date.now()}-mgmt`,
+    payoutDrafts.push({
       projectId: project.id,
       projectTitle: project.title,
       userId: currentUser?.id || '',
@@ -1259,12 +1274,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       roleDescription: 'Platform Management & SLA Margin',
       amount: Math.round(mgmtAmount),
       sharePct: project.splitManagementPct,
-      paidAt: new Date().toISOString()
+      paidAt
     });
 
     // Leader share
-    newPayouts.push({
-      id: `pay-${Date.now()}-ldr`,
+    payoutDrafts.push({
       projectId: project.id,
       projectTitle: project.title,
       userId: project.assignedLeaderId,
@@ -1274,14 +1288,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       roleDescription: 'Squad Lead Oversight & QA',
       amount: Math.round(leaderAmount),
       sharePct: project.splitLeaderPct,
-      paidAt: new Date().toISOString()
+      paidAt
     });
 
     // Freelancer/Member shares
-    project.assignments.forEach((asgn, i) => {
+    project.assignments.forEach((asgn) => {
       const memberAmount = (freelancerPool * asgn.sharePct) / 100;
-      newPayouts.push({
-        id: `pay-${Date.now()}-mbr-${i}`,
+      payoutDrafts.push({
         projectId: project.id,
         projectTitle: project.title,
         userId: asgn.freelancerId,
@@ -1291,13 +1304,26 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         roleDescription: asgn.roleTitle,
         amount: Math.round(memberAmount),
         sharePct: asgn.sharePct,
-        paidAt: new Date().toISOString()
+        paidAt
       });
     });
 
-    setPayouts(prev => [...newPayouts, ...prev]);
-    // Persist every payout to Supabase cloud (PERF-003: one request for the whole release)
-    dbService.upsertPayouts(newPayouts);
+    const optimisticPayouts: Payout[] = payoutDrafts.map((draft) => ({
+      ...draft,
+      id: newClientId('pay-tmp'),
+    }));
+    const tempIds = new Set(optimisticPayouts.map((p) => p.id));
+
+    setPayouts(prev => [...optimisticPayouts, ...prev]);
+    // Persist every payout to Supabase cloud (PERF-003: one request; LOGIC-005: DB assigns IDs)
+    dbService.insertPayouts(payoutDrafts).then((res) => {
+      if (res.success && res.payouts) {
+        setPayouts(prev => [...res.payouts!, ...prev.filter(p => !tempIds.has(p.id))]);
+      } else {
+        setPayouts(prev => prev.filter(p => !tempIds.has(p.id)));
+        showToast(res.error || 'Failed to record payouts.', 'error', 'Payout Failed');
+      }
+    });
     updateProjectStatus(projectId, 'paid');
   };
 
@@ -1314,17 +1340,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const createAssignment = (assignmentData: Omit<Assignment, 'id' | 'createdAt' | 'subTasks' | 'milestones' | 'deliverables' | 'comments'>) => {
-    const newAssignment: Assignment = {
+    const assignmentDraft: Omit<Assignment, 'id'> = {
       ...assignmentData,
-      id: `asgn-${Date.now()}`,
       subTasks: [],
       milestones: [],
       deliverables: [],
       comments: [],
       createdAt: new Date().toISOString()
     };
-    setAssignments(prev => [newAssignment, ...prev]);
-    dbService.insertAssignment(newAssignment);
+    const tempId = newClientId('asgn-tmp');
+    const optimisticAssignment: Assignment = { ...assignmentDraft, id: tempId };
+    setAssignments(prev => [optimisticAssignment, ...prev]);
+    dbService.insertAssignment(assignmentDraft).then((res) => {
+      if (res.success && res.assignment) {
+        setAssignments(prev => prev.map(a => (a.id === tempId ? res.assignment! : a)));
+      } else {
+        setAssignments(prev => prev.filter(a => a.id !== tempId));
+        showToast(res.error || 'Could not create assignment.', 'error', 'Assignment Failed');
+      }
+    });
   };
 
   const updateAssignmentStatus = (assignmentId: string, newStatus: PipelineStage) => {
@@ -1340,7 +1374,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const addSubTask = (assignmentId: string, title: string, assignedMemberId: string, dueDate?: string) => {
     const member = users.find(u => u.id === assignedMemberId);
     const newSubTask: SubTask = {
-      id: `st-${Date.now()}`,
+      id: newClientId('st'),
       title,
       assignedMemberId,
       assignedMemberName: member ? member.name : 'Assigned Member',
@@ -1365,7 +1399,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const addMilestone = (assignmentId: string, title: string, targetDate: string) => {
     const newMilestone: Milestone = {
-      id: `m-${Date.now()}`,
+      id: newClientId('m'),
       title,
       targetDate,
       isCompleted: false
@@ -1382,7 +1416,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const addAssignmentDeliverable = (assignmentId: string, title: string, linkUrl?: string, notes?: string) => {
     const newDeliverable: Deliverable = {
-      id: `del-${Date.now()}`,
+      id: newClientId('del'),
       title,
       linkUrl,
       submittedByUserId: currentUser?.id || '',
@@ -1396,7 +1430,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const addAssignmentComment = (assignmentId: string, text: string) => {
     const newComment: Comment = {
-      id: `c-${Date.now()}`,
+      id: newClientId('c'),
       userId: currentUser?.id || '',
       userName: currentUser?.name || 'System',
       userAvatar: currentUser?.avatarUrl,
@@ -1442,7 +1476,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const createCertificateTemplate = (templateData: Omit<CertificateTemplate, 'id' | 'createdAt'>): CertificateTemplate => {
     const newTpl: CertificateTemplate = {
       ...templateData,
-      id: `tpl-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: newClientId('tpl'),
       createdAt: new Date().toISOString().split('T')[0]
     };
 
@@ -1452,17 +1486,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }));
     if (newContent) persistSiteContent(newContent);
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Created new certificate template: ${newTpl.name}`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return newTpl;
   };
@@ -1483,15 +1513,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (newContent) persistSiteContent(newContent);
   };
 
-  const generateMemberCertificate = (memberId: string, templateId?: string, overrides?: Partial<Certificate>): Certificate => {
+  const generateMemberCertificate = async (
+    memberId: string,
+    templateId?: string,
+    overrides?: Partial<Certificate>
+  ): Promise<Certificate | null> => {
     const member = users.find(u => u.id === memberId);
     const template = certificateTemplates.find(t => t.id === templateId) || certificateTemplates[0] || defaultFallbackTemplate;
 
-    const uuidPrefix = template?.type === 'offer_letter' ? 'off' : template?.type === 'completion_certificate' ? 'cmp' : 'exp';
-    const uuidToken = `cert-${uuidPrefix}-${Math.random().toString(36).substring(2, 10)}-${Date.now().toString(36)}`;
-
-    const newCert: Certificate = {
-      id: uuidToken,
+    const certDraft: Omit<Certificate, 'id' | 'qrCodeUrl'> = {
       templateId: template?.id,
       memberId: member?.id || memberId,
       memberName: member?.name || overrides?.memberName || 'Specialist',
@@ -1506,7 +1536,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       clientName: overrides?.clientName || 'DigiHust Engineering Squad Core',
       projectDetails: overrides?.projectDetails || 'Assigned to enterprise trial milestones and client deliverables under managed SLA standards.',
       issuedBy: `${currentUser?.name || 'Management'}, ${currentUser?.roleTier?.toUpperCase() || 'Management'}`,
-      qrCodeUrl: `/verify/${uuidToken}`,
       durationText: overrides?.durationText || template?.defaultDuration || '45 Days (Remote)',
       stipendTerms: overrides?.stipendTerms || template?.revenueClause,
       evaluationCriteria: overrides?.evaluationCriteria || template?.bulletPoints,
@@ -1521,12 +1550,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ...overrides
     };
 
-    setCertificates(prev => [newCert, ...prev]);
-    dbService.upsertCertificate(newCert);
+    const res = await dbService.insertCertificate(certDraft);
+    if (!res.success || !res.certificate) {
+      showToast(res.error || 'Failed to generate certificate.', 'error', 'Certificate Failed');
+      return null;
+    }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    const newCert = res.certificate;
+    setCertificates(prev => [newCert, ...prev]);
+
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -1534,29 +1567,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: newCert.memberId,
       targetName: newCert.memberName,
       details: `Generated ${newCert.documentTitle || newCert.type} for ${newCert.memberName} (${newCert.memberDghId}) with unique QR code.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return newCert;
   };
 
-  const issueCertificate = (certData: Omit<Certificate, 'id' | 'issuedDate' | 'status' | 'qrCodeUrl'>): Certificate => {
-    const uuidToken = `cert-${certData.type === 'offer_letter' ? 'off' : 'exp'}-${Math.random().toString(36).substring(2, 10)}-${Date.now().toString(36)}`;
-    const newCert: Certificate = {
+  const issueCertificate = async (
+    certData: Omit<Certificate, 'id' | 'issuedDate' | 'status' | 'qrCodeUrl'>
+  ): Promise<Certificate | null> => {
+    const certDraft: Omit<Certificate, 'id' | 'qrCodeUrl'> = {
       ...certData,
-      id: uuidToken,
       issuedDate: new Date().toISOString().split('T')[0],
       status: 'valid',
-      qrCodeUrl: `/verify/${uuidToken}`
     };
-    setCertificates(prev => [newCert, ...prev]);
-    dbService.upsertCertificate(newCert);
+    const res = await dbService.insertCertificate(certDraft);
+    if (!res.success || !res.certificate) {
+      showToast(res.error || 'Failed to issue certificate.', 'error', 'Certificate Failed');
+      return null;
+    }
 
-    // Record in Security Audit Logs
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    const newCert = res.certificate;
+    setCertificates(prev => [newCert, ...prev]);
+
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -1564,9 +1597,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: certData.memberId,
       targetName: certData.memberName,
       details: `Issued ${certData.type.replace('_', ' ')} to ${certData.memberName} (${certData.memberDghId}) for ${certData.clientName}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return newCert;
   };
@@ -1577,16 +1608,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!current) return;
     const updated = change(current);
     setCertificates(prev => prev.map(c => (c.id === certId ? updated : c)));
-    dbService.upsertCertificate(updated);
+    dbService.updateCertificate(updated);
   };
 
   const revokeCertificate = (certId: string, reason?: string) => {
     saveCertificateChange(certId, c => ({ ...c, status: 'revoked' as const, revocationReason: reason || 'Revoked by Executive Management' }));
     const cert = certificates.find(c => c.id === certId);
     if (cert) {
-      const auditEntry: SecurityAuditLog = {
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
+      recordAuditLog({
         actorId: currentUser?.id || '',
         actorName: currentUser?.name || 'System',
         actorRole: currentTier,
@@ -1594,9 +1623,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         targetId: cert.memberId,
         targetName: cert.memberName,
         details: `Revoked certificate ${certId}. Reason: ${reason || 'Executive discretion'}`
-      };
-      setAuditLogs(prev => [auditEntry, ...prev]);
-      dbService.insertAuditLog(auditEntry);
+      });
     }
   };
 
@@ -1604,7 +1631,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     saveCertificateChange(certId, c => ({ ...c, status: 'valid' as const, revocationReason: undefined }));
   };
 
-  const attachMemberDriveDocument = (
+  const attachMemberDriveDocument = async (
     memberUserId: string,
     data: {
       type: CertificateType;
@@ -1615,12 +1642,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       durationText?: string;
       notes?: string;
     }
-  ): Certificate => {
+  ): Promise<Certificate | null> => {
     const member = users.find(u => u.id === memberUserId);
-    const uuidToken = `doc-${data.type === 'offer_letter' ? 'off' : 'cert'}-${Math.random().toString(36).substring(2, 10)}-${Date.now().toString(36)}`;
 
-    const newDoc: Certificate = {
-      id: uuidToken,
+    const docDraft: Omit<Certificate, 'id' | 'qrCodeUrl'> = {
       memberId: member?.id || memberUserId,
       memberName: member?.name || 'Specialist',
       memberDghId: member?.memberId || 'DGH2600001',
@@ -1638,15 +1663,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       clientName: 'DigiHust Operations & Client Delivery Core',
       projectDetails: 'Official credential document verified by DigiHust Executive Management.',
       issuedBy: `${currentUser?.name || 'Management'}, ${currentUser?.roleTier?.toUpperCase() || 'Management'}`,
-      qrCodeUrl: `/verify/${uuidToken}`
     };
 
-    setCertificates(prev => [newDoc, ...prev]);
-    dbService.upsertCertificate(newDoc);
+    const res = await dbService.insertCertificate(docDraft);
+    if (!res.success || !res.certificate) {
+      showToast(res.error || 'Failed to attach credential document.', 'error', 'Attach Failed');
+      return null;
+    }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    const newDoc = res.certificate;
+    setCertificates(prev => [newDoc, ...prev]);
+
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -1654,9 +1682,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: newDoc.memberId,
       targetName: newDoc.memberName,
       details: `Attached ${newDoc.documentTitle} (${newDoc.isLocked ? (newDoc.isHidden ? 'Locked & Hidden' : 'Locked & Visible') : 'Released'}) for ${newDoc.memberName}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
     showToast(`${newDoc.documentTitle} linked for ${newDoc.memberName}.`, 'success', 'Credential Attached');
 
     return newDoc;
@@ -1671,9 +1697,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const cert = certificates.find(c => c.id === certId);
     if (cert) {
-      const auditEntry: SecurityAuditLog = {
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
+      recordAuditLog({
         actorId: currentUser?.id || '',
         actorName: currentUser?.name || 'System',
         actorRole: currentTier,
@@ -1681,9 +1705,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         targetId: cert.memberId,
         targetName: cert.memberName,
         details: `${isLocked ? 'Locked / Held' : 'Released to Portal'} document ${cert.documentTitle || cert.type} for ${cert.memberName}.`
-      };
-      setAuditLogs(prev => [auditEntry, ...prev]);
-      dbService.insertAuditLog(auditEntry);
+      });
       showToast(`${cert.documentTitle || 'Document'} is now ${isLocked ? 'Locked' : 'Released to Portal'}.`, isLocked ? 'info' : 'success');
     }
   };
@@ -1693,9 +1715,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const cert = certificates.find(c => c.id === certId);
     if (cert) {
-      const auditEntry: SecurityAuditLog = {
-        id: `audit-${Date.now()}`,
-        timestamp: new Date().toISOString(),
+      recordAuditLog({
         actorId: currentUser?.id || '',
         actorName: currentUser?.name || 'System',
         actorRole: currentTier,
@@ -1703,9 +1723,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         targetId: cert.memberId,
         targetName: cert.memberName,
         details: `Visibility set to ${isHidden ? 'Completely Hidden' : 'Visible in Portal'} for ${cert.documentTitle || cert.type}.`
-      };
-      setAuditLogs(prev => [auditEntry, ...prev]);
-      dbService.insertAuditLog(auditEntry);
+      });
       showToast(`${cert.documentTitle || 'Document'} is now ${isHidden ? 'Completely Hidden from Member' : 'Visible in Member Portal'}.`, 'info');
     }
   };
@@ -1730,16 +1748,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   // ── ANNOUNCEMENT ACTIONS ──────────────────────────────────────────────────
 
   const postAnnouncement = (announcementData: Omit<Announcement, 'id' | 'postedBy' | 'postedByName' | 'postedByRole' | 'postedAt'>) => {
-    const newAnnouncement: Announcement = {
+    const announcementDraft: Omit<Announcement, 'id'> = {
       ...announcementData,
-      id: `ann-${Date.now()}`,
       postedBy: currentUser?.id || '',
       postedByName: currentUser?.name || 'Management',
       postedByRole: currentUser?.roleTier || (currentUser?.role === 'management' ? 'ceo' : 'group_leader'),
       postedAt: new Date().toISOString()
     };
-    setAnnouncements(prev => [newAnnouncement, ...prev]);
-    dbService.insertAnnouncement(newAnnouncement);
+    const tempId = newClientId('ann-tmp');
+    const optimisticAnnouncement: Announcement = { ...announcementDraft, id: tempId };
+    setAnnouncements(prev => [optimisticAnnouncement, ...prev]);
+    dbService.insertAnnouncement(announcementDraft).then((res) => {
+      if (res.success && res.announcement) {
+        setAnnouncements(prev => prev.map(a => (a.id === tempId ? res.announcement! : a)));
+      } else {
+        setAnnouncements(prev => prev.filter(a => a.id !== tempId));
+        showToast(res.error || 'Could not post announcement.', 'error', 'Announcement Failed');
+      }
+    });
   };
 
   const deleteAnnouncement = (announcementId: string) => {
@@ -1779,7 +1805,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!isAdmin) {
       return dbService.updateOwnProfile(userId, normalizedUpdates);
     }
-    return dbService.upsertUser({ ...base, ...normalizedUpdates });
+    return dbService.updateUser({ ...base, ...normalizedUpdates });
   };
 
   // PERF-003: build the saved row outside the state updater (updaters stay side-effect free)
@@ -1788,7 +1814,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     if (!current) return;
     const updated = change(current);
     setUsers(prev => prev.map(u => (u.id === userId ? updated : u)));
-    dbService.upsertUser(updated);
+    dbService.updateUser(updated);
   };
 
   const changeUserStatus = (userId: string, newStatus: UserStatus, reason: string, changedBy: string) => {
@@ -1809,7 +1835,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const addUserNote = (userId: string, text: string, authorId: string, authorName: string) => {
-    const newNote = { id: `note-${Date.now()}`, timestamp: new Date().toISOString(), authorId, authorName, text };
+    const newNote = { id: newClientId('note'), timestamp: new Date().toISOString(), authorId, authorName, text };
     saveUserChange(userId, u => ({ ...u, notes: [newNote, ...(u.notes || [])] }));
   };
 
@@ -1844,9 +1870,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     saveUserChange(targetUserId, u => ({ ...u, roleTier: newRoleTier, role: mappedRole }));
 
     // Record Security Audit Log
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -1854,9 +1878,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: targetUser.id,
       targetName: targetUser.name,
       details: `Changed role tier from ${targetUser.roleTier || targetUser.role} to ${newRoleTier}. Reason: ${reason}`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return { success: true };
   };
@@ -1871,9 +1893,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     saveUserChange(targetUserId, u => ({ ...u, groupId: newGroupId }));
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
@@ -1881,9 +1901,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       targetId: targetUser.id,
       targetName: targetUser.name,
       details: `Reassigned squad to ${newGroupId || 'None'}.`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
 
     return { success: true };
   };
@@ -1970,7 +1988,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const sentUsers = new Map(pendingMembers.map(u => [u.id, { ...u, credentialsSentAt: timestamp }]));
     setUsers(prev => prev.map(u => sentUsers.get(u.id) || u));
     realtimeSync.broadcast('USERS_UPDATED', users.map(u => sentUsers.get(u.id) || u));
-    dbService.upsertUsers(Array.from(sentUsers.values()));
+    dbService.updateUsers(Array.from(sentUsers.values()));
 
     return { count: pendingMembers.length, memberNames: names };
   };
@@ -1989,17 +2007,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       realtimeSync.broadcast('CMS_UPDATED', newContent);
     }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Updated website content section: ${typeof section === 'string' ? String(section) : Object.keys(section).join(', ')}`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
   };
 
   const addItemToSiteContent = <K extends keyof SiteContent>(section: K, item: any) => {
@@ -2007,7 +2021,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     const guaranteedItem = {
       ...item,
-      id: item.id || item.slug || `${String(section).slice(0, 4)}-${Date.now()}`
+      id: item.id || item.slug || newClientId(String(section).slice(0, 4))
     };
 
     const newContent = commitSiteContent((prev) => {
@@ -2022,17 +2036,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       realtimeSync.broadcast('CMS_UPDATED', newContent);
     }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Added new item to ${String(section)} (ID: ${guaranteedItem.id})`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
   };
 
   const removeItemFromSiteContent = <K extends keyof SiteContent>(
@@ -2064,17 +2074,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       realtimeSync.broadcast('CMS_UPDATED', newContent);
     }
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: `Removed item from ${String(section)} (ID: ${itemId || targetIndex})`
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
   };
 
   const updateItemInSiteContent = <K extends keyof SiteContent>(
@@ -2130,17 +2136,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     persistSiteContent(DEFAULT_SITE_CONTENT);
     realtimeSync.broadcast('CMS_UPDATED', DEFAULT_SITE_CONTENT);
 
-    const auditEntry: SecurityAuditLog = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    recordAuditLog({
       actorId: currentUser?.id || '',
       actorName: currentUser?.name || 'System',
       actorRole: currentTier,
       action: 'CMS_UPDATED',
       details: 'CEO performed manual reset of all website content back to default template.'
-    };
-    setAuditLogs(prev => [auditEntry, ...prev]);
-    dbService.insertAuditLog(auditEntry);
+    });
   };
 
   // ── PINNED MEMBERS  Persisted to Supabase for cross-device sync ─────────
@@ -2161,16 +2163,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const submitApplication = async (
     applicantData: Omit<Applicant, 'id' | 'appliedAt' | 'status'>
   ): Promise<{ success: boolean; error?: string }> => {
-    const newApplicant: Applicant = {
+    const applicantDraft: Omit<Applicant, 'id'> = {
       ...applicantData,
-      id: `app-${Date.now()}`,
       appliedAt: new Date().toISOString(),
       status: 'pending'
     };
-    setApplicants(prev => [newApplicant, ...prev]);
-    const result = await dbService.insertApplicant(newApplicant);
+    const tempId = newClientId('app-tmp');
+    const optimisticApplicant: Applicant = { ...applicantDraft, id: tempId };
+    setApplicants(prev => [optimisticApplicant, ...prev]);
+    const result = await dbService.insertApplicant(applicantDraft);
     if (!result.success) {
-      setApplicants(prev => prev.filter(a => a.id !== newApplicant.id));
+      setApplicants(prev => prev.filter(a => a.id !== tempId));
     }
     return result;
   };

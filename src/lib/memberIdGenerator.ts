@@ -2,8 +2,10 @@
  * DigiHust Member ID Scheme Generator
  * Format: DGH + last two digits of join year + 5-digit continuous lifetime sequence (e.g. DGH2600167)
  *
- * The counter calculates the true maximum sequence from all existing members in memory,
- * cloud database, and localStorage to guarantee unique, non-colliding IDs across all devices.
+ * NOTE (LOGIC-005): Live member ID allocation now runs atomically in Postgres via
+ * `public.next_member_id()` and `trg_users_assign_member_id` (see
+ * `supabase/migrations/20261208140000_db_generated_ids.sql`). Client helpers below
+ * remain only for preview/offline UI helpers.
  */
 
 import { User } from '../types';
