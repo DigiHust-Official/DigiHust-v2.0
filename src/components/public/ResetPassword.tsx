@@ -148,13 +148,6 @@ export const ResetPasswordPage: React.FC = () => {
         }
       }
 
-      // Call mark_migration_complete security-definer RPC
-      try {
-        await supabase.rpc('mark_migration_complete');
-      } catch {
-        // Optional migration helper RPC
-      }
-
       await supabase.auth.signOut().catch(() => {});
 
       setSuccess(true);

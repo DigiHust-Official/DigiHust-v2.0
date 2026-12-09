@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabase';
-import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier } from '../types';
+import type { Database, Json, Tables, TablesInsert, TablesUpdate } from '../types/database.types';
+import { User, Lead, Project, Assignment, Certificate, Announcement, SiteContent, SecurityAuditLog, Payout, Applicant, GlobalAdminSettings, GroupId, PipelineStage, UserRole, UserRoleTier, Deliverable, Comment, SubTask, Milestone, SanitizedBrief, PdfTemplateConfig } from '../types';
 import { DEFAULT_PAGE_SIZE, PaginatedResource } from './dataScope';
 import { notificationService } from './notificationService';
 import { PREVIEW_STORAGE_KEY, isLocalPreviewAllowed } from './previewAccounts';
@@ -36,6 +37,51 @@ function leadInsertErrorMessage(error: { code?: string }): string {
     return 'We have already received this submission. Thank you!';
   }
   return 'We could not save your request. Please try again.';
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') {
+    return (err as { message: string }).message || fallback;
+  }
+  return fallback;
+}
+
+function toJson<T>(value: T): Json {
+  return value as unknown as Json;
+}
+
+function asTypedArray<T>(value: Json | null | undefined): T[] {
+  return Array.isArray(value) ? (value as unknown as T[]) : [];
+}
+
+function asStringArray(value: Json | null | undefined): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+export type SafeUserRow = Omit<Tables<'users'>, 'password_hash'>;
+export type PublicTeamRow = Database['public']['Functions']['get_public_team_members']['Returns'][number];
+export type LeadRow = Tables<'leads'>;
+export type ProjectRow = Tables<'projects'>;
+export type AssignmentRow = Tables<'assignments'>;
+export type CertificateRow = Tables<'certificates'>;
+export type VerifyCertRow = Database['public']['Functions']['verify_certificate']['Returns'][number];
+export type AnnouncementRow = Tables<'announcements'>;
+export type AuditLogRow = Tables<'audit_logs'>;
+export type PayoutRow = Tables<'payouts'>;
+export type ApplicantRow = Tables<'applicants'>;
+export type SettingsRow = Tables<'settings'>;
+
+export interface PaginatedResourceModelMap {
+  users: User;
+  leads: Lead;
+  projects: Project;
+  assignments: Assignment;
+  certificates: Certificate;
+  announcements: Announcement;
+  audit_logs: SecurityAuditLog;
+  payouts: Payout;
+  applicants: Applicant;
 }
 
 // Explicit column lists per table (SEC-001: omit legacy credential hash column; PERF-001: avoid select('*')).
@@ -84,23 +130,119 @@ export interface PageResult<T> {
   error?: string;
 }
 
-const RESOURCE_QUERY_CONFIG: Record<
-  PaginatedResource,
-  { columns: string; orderBy: string; mapper: (row: any) => any }
-> = {
-  users: { columns: USER_SAFE_COLUMNS, orderBy: 'created_at', mapper: mapUserFromDb },
-  leads: { columns: LEAD_COLUMNS, orderBy: 'created_at', mapper: mapLeadFromDb },
-  projects: { columns: PROJECT_COLUMNS, orderBy: 'created_at', mapper: mapProjectFromDb },
-  assignments: { columns: ASSIGNMENT_COLUMNS, orderBy: 'created_at', mapper: mapAssignmentFromDb },
-  certificates: { columns: CERTIFICATE_COLUMNS, orderBy: 'created_at', mapper: mapCertFromDb },
-  announcements: { columns: ANNOUNCEMENT_COLUMNS, orderBy: 'created_at', mapper: mapAnnouncementFromDb },
-  audit_logs: { columns: AUDIT_LOG_COLUMNS, orderBy: 'timestamp', mapper: mapAuditLogFromDb },
-  payouts: { columns: PAYOUT_COLUMNS, orderBy: 'paid_at', mapper: mapPayoutFromDb },
-  applicants: { columns: APPLICANT_COLUMNS, orderBy: 'applied_at', mapper: mapApplicantFromDb },
+async function runPagedQuery<Row, Model>(
+  query: PromiseLike<{ data: Row[] | null; count: number | null; error: { message: string } | null }>,
+  mapper: (row: Row) => Model,
+  page: number,
+  pageSize: number,
+  label: string
+): Promise<PageResult<Model>> {
+  const from = page * pageSize;
+  try {
+    const { data, count, error } = await query;
+    if (error) {
+      console.warn(`Supabase fetch failed for ${label}:`, error.message);
+      return { items: null, hasMore: false, page, pageSize, totalCount: null, error: error.message };
+    }
+    const rows = data || [];
+    const items = rows.map((row) => mapper(row));
+    const totalCount = typeof count === 'number' ? count : null;
+    const hasMore = totalCount !== null ? from + items.length < totalCount : items.length === pageSize;
+    return { items, hasMore, page, pageSize, totalCount };
+  } catch (err: unknown) {
+    console.warn(`Supabase fetch failed for ${label}:`, err);
+    return {
+      items: null,
+      hasMore: false,
+      page,
+      pageSize,
+      totalCount: null,
+      error: getErrorMessage(err, `Failed to fetch ${label}`),
+    };
+  }
+}
+
+type PagedFetcherMap = {
+  [K in PaginatedResource]: (from: number, to: number, page: number, pageSize: number) => Promise<PageResult<PaginatedResourceModelMap[K]>>;
+};
+
+const PAGINATED_FETCHERS: PagedFetcherMap = {
+  users: (from, to, page, pageSize) =>
+    runPagedQuery<SafeUserRow, User>(
+      supabase!.from('users').select(USER_SAFE_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
+      mapUserFromDb,
+      page,
+      pageSize,
+      'users'
+    ),
+  leads: (from, to, page, pageSize) =>
+    runPagedQuery<LeadRow, Lead>(
+      supabase!.from('leads').select(LEAD_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
+      mapLeadFromDb,
+      page,
+      pageSize,
+      'leads'
+    ),
+  projects: (from, to, page, pageSize) =>
+    runPagedQuery<ProjectRow, Project>(
+      supabase!.from('projects').select(PROJECT_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
+      mapProjectFromDb,
+      page,
+      pageSize,
+      'projects'
+    ),
+  assignments: (from, to, page, pageSize) =>
+    runPagedQuery<AssignmentRow, Assignment>(
+      supabase!.from('assignments').select(ASSIGNMENT_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
+      mapAssignmentFromDb,
+      page,
+      pageSize,
+      'assignments'
+    ),
+  certificates: (from, to, page, pageSize) =>
+    runPagedQuery<CertificateRow, Certificate>(
+      supabase!.from('certificates').select(CERTIFICATE_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
+      mapCertFromDb,
+      page,
+      pageSize,
+      'certificates'
+    ),
+  announcements: (from, to, page, pageSize) =>
+    runPagedQuery<AnnouncementRow, Announcement>(
+      supabase!.from('announcements').select(ANNOUNCEMENT_COLUMNS, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
+      mapAnnouncementFromDb,
+      page,
+      pageSize,
+      'announcements'
+    ),
+  audit_logs: (from, to, page, pageSize) =>
+    runPagedQuery<AuditLogRow, SecurityAuditLog>(
+      supabase!.from('audit_logs').select(AUDIT_LOG_COLUMNS, { count: 'exact' }).order('timestamp', { ascending: false }).range(from, to),
+      mapAuditLogFromDb,
+      page,
+      pageSize,
+      'audit_logs'
+    ),
+  payouts: (from, to, page, pageSize) =>
+    runPagedQuery<PayoutRow, Payout>(
+      supabase!.from('payouts').select(PAYOUT_COLUMNS, { count: 'exact' }).order('paid_at', { ascending: false }).range(from, to),
+      mapPayoutFromDb,
+      page,
+      pageSize,
+      'payouts'
+    ),
+  applicants: (from, to, page, pageSize) =>
+    runPagedQuery<ApplicantRow, Applicant>(
+      supabase!.from('applicants').select(APPLICANT_COLUMNS, { count: 'exact' }).order('applied_at', { ascending: false }).range(from, to),
+      mapApplicantFromDb,
+      page,
+      pageSize,
+      'applicants'
+    ),
 };
 
 // Row shape for `users` updates (omits `id` and `member_id` so updates cannot overwrite or reassign IDs).
-function userToUpdateRow(user: User): Record<string, any> {
+function userToUpdateRow(user: User): TablesUpdate<'users'> {
   // Encode isCeoMaster flag inside custom_permissions so it persists cross-device
   const basePerms = (user.delegatedPermissions || []).filter((p: string) => p !== 'ceo_master');
   const permsWithFlags = user.isCeoMaster ? ['ceo_master', ...basePerms] : basePerms;
@@ -113,7 +255,7 @@ function userToUpdateRow(user: User): Record<string, any> {
     group_id: user.groupId || null,
     title: user.title || 'Specialist',
     avatar_url: user.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'User')}&background=1F7A8C&color=fff`,
-    specialties: user.specialties || [],
+    specialties: toJson(user.specialties || []),
     status: user.status || 'active',
     join_year: user.joinYear || 2026,
     bio: user.bio || '',
@@ -121,13 +263,13 @@ function userToUpdateRow(user: User): Record<string, any> {
     portfolio_url: user.portfolioUrl || null,
     phone: user.phone || '',
     is_first_login: user.forcePasswordChange || false,
-    custom_permissions: permsWithFlags,
+    custom_permissions: toJson(permsWithFlags),
     updated_at: new Date().toISOString()
   };
 }
 
 // Row shape for `payouts` inserts (DB generates `id`).
-function payoutToInsertRow(payout: Omit<Payout, 'id'>): Record<string, any> {
+function payoutToInsertRow(payout: Omit<Payout, 'id'>): TablesInsert<'payouts'> {
   return {
     project_id: payout.projectId || '',
     project_title: payout.projectTitle || '',
@@ -170,10 +312,10 @@ export const dbService = {
         console.warn('Supabase fetch failed for site_content:', error.message);
         return { data: null, error: error.message };
       }
-      return { data: (data?.data ?? null) as SiteContent | null };
-    } catch (err: any) {
+      return { data: (data?.data ?? null) as unknown as SiteContent | null };
+    } catch (err: unknown) {
       console.warn('Supabase fetch failed for site_content:', err);
-      return { data: null, error: err?.message || 'Failed to fetch site content' };
+      return { data: null, error: getErrorMessage(err, 'Failed to fetch site content') };
     }
   },
 
@@ -190,11 +332,14 @@ export const dbService = {
         console.warn('Supabase fetch failed for pinned_members:', error.message);
         return { ids: null, error: error.message };
       }
-      const rawIds = (data as any)?.pinnedMemberIds;
-      return { ids: Array.isArray(rawIds) ? rawIds : [] };
-    } catch (err: any) {
+      const rawIds =
+        data && typeof data === 'object' && 'pinnedMemberIds' in data
+          ? (data as { pinnedMemberIds: Json }).pinnedMemberIds
+          : null;
+      return { ids: asStringArray(rawIds) };
+    } catch (err: unknown) {
       console.warn('Supabase fetch failed for pinned_members:', err);
-      return { ids: null, error: err?.message || 'Failed to fetch pinned members' };
+      return { ids: null, error: getErrorMessage(err, 'Failed to fetch pinned members') };
     }
   },
 
@@ -212,55 +357,24 @@ export const dbService = {
         return { data: null, error: error.message };
       }
       return { data: data ? mapSettingsFromDb(data) : null };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Supabase fetch failed for settings:', err);
-      return { data: null, error: err?.message || 'Failed to fetch settings' };
+      return { data: null, error: getErrorMessage(err, 'Failed to fetch settings') };
     }
   },
 
-  async fetchTablePage<T = any>(
-    resource: PaginatedResource,
+  async fetchTablePage<R extends PaginatedResource>(
+    resource: R,
     opts?: { page?: number; pageSize?: number }
-  ): Promise<PageResult<T>> {
+  ): Promise<PageResult<PaginatedResourceModelMap[R]>> {
     const page = Math.max(0, opts?.page ?? 0);
     const pageSize = Math.max(1, opts?.pageSize ?? DEFAULT_PAGE_SIZE);
     if (!isSupabaseConfigured || !supabase) {
       return { items: null, hasMore: false, page, pageSize, totalCount: null };
     }
-
-    const cfg = RESOURCE_QUERY_CONFIG[resource];
     const from = page * pageSize;
     const to = from + pageSize - 1;
-
-    try {
-      const { data, count, error } = await supabase
-        .from(resource)
-        .select(cfg.columns, { count: 'exact' })
-        .order(cfg.orderBy, { ascending: false })
-        .range(from, to);
-
-      if (error) {
-        console.warn(`Supabase fetch failed for ${resource}:`, error.message);
-        return { items: null, hasMore: false, page, pageSize, totalCount: null, error: error.message };
-      }
-
-      const rows = data || [];
-      const items = rows.map((row) => cfg.mapper(row)) as T[];
-      const totalCount = typeof count === 'number' ? count : null;
-      const hasMore = totalCount !== null ? from + items.length < totalCount : items.length === pageSize;
-
-      return { items, hasMore, page, pageSize, totalCount };
-    } catch (err: any) {
-      console.warn(`Supabase fetch failed for ${resource}:`, err);
-      return {
-        items: null,
-        hasMore: false,
-        page,
-        pageSize,
-        totalCount: null,
-        error: err?.message || `Failed to fetch ${resource}`,
-      };
-    }
+    return PAGINATED_FETCHERS[resource](from, to, page, pageSize);
   },
 
   // ── Public safe RPCs (SEC-002) ──
@@ -291,8 +405,8 @@ export const dbService = {
       }
       const row = Array.isArray(data) ? data[0] : data;
       return { certificate: row ? mapCertFromDb(row) : null };
-    } catch (err: any) {
-      return { certificate: null, error: err?.message || 'Verification lookup failed' };
+    } catch (err: unknown) {
+      return { certificate: null, error: getErrorMessage(err, 'Verification lookup failed') };
     }
   },
 
@@ -312,8 +426,8 @@ export const dbService = {
         return { user: null, error: error.message };
       }
       return { user: data ? mapUserFromDb(data) : null };
-    } catch (err: any) {
-      return { user: null, error: err?.message || 'Failed to load user profile' };
+    } catch (err: unknown) {
+      return { user: null, error: getErrorMessage(err, 'Failed to load user profile') };
     }
   },
 
@@ -348,9 +462,9 @@ export const dbService = {
         return { success: false, error: 'User not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to update user in Supabase:', err);
-      return { success: false, error: err?.message || 'Database sync failed' };
+      return { success: false, error: getErrorMessage(err, 'Database sync failed') };
     }
   },
 
@@ -363,9 +477,9 @@ export const dbService = {
       const outcomes = await Promise.all(users.map((u) => dbService.updateUser(u)));
       const firstFailed = outcomes.find((r) => !r.success);
       return firstFailed ? { success: false, error: firstFailed.error } : { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to update users in Supabase:', err);
-      return { success: false, error: err?.message || 'Database sync failed' };
+      return { success: false, error: getErrorMessage(err, 'Database sync failed') };
     }
   },
 
@@ -373,7 +487,7 @@ export const dbService = {
     if (previewReadOnlyMode) return { success: true };
     if (!isSupabaseConfigured || !supabase) return { success: false, error: 'Database not connected' };
     try {
-      const payload: Record<string, any> = {
+      const payload: TablesUpdate<'users'> = {
         updated_at: new Date().toISOString(),
       };
       if (updates.name !== undefined) payload.name = updates.name;
@@ -382,7 +496,7 @@ export const dbService = {
       if (updates.avatarUrl !== undefined) payload.avatar_url = updates.avatarUrl;
       if (updates.shortInfo !== undefined) payload.short_info = updates.shortInfo || null;
       if (updates.portfolioUrl !== undefined) payload.portfolio_url = updates.portfolioUrl || null;
-      if (updates.specialties !== undefined) payload.specialties = updates.specialties || [];
+      if (updates.specialties !== undefined) payload.specialties = toJson(updates.specialties || []);
 
       const { data, error } = await supabase
         .from('users')
@@ -397,9 +511,9 @@ export const dbService = {
         return { success: false, error: 'Profile not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to update own profile:', err);
-      return { success: false, error: err?.message || 'Database sync failed' };
+      return { success: false, error: getErrorMessage(err, 'Database sync failed') };
     }
   },
 
@@ -420,8 +534,8 @@ export const dbService = {
         return { success: false, error: 'Profile not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Database sync failed' };
+    } catch (err: unknown) {
+      return { success: false, error: getErrorMessage(err, 'Database sync failed') };
     }
   },
 
@@ -462,9 +576,9 @@ export const dbService = {
       }
       const { data } = supabase.storage.from('avatars').getPublicUrl(path);
       return { url: `${data.publicUrl}?t=${Date.now()}` };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Avatar upload failed:', err);
-      return { url: null, error: err?.message || 'Avatar upload failed.' };
+      return { url: null, error: getErrorMessage(err, 'Avatar upload failed.') };
     }
   },
 
@@ -504,12 +618,12 @@ export const dbService = {
     if (previewReadOnlyMode) return { success: true };
     if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
-      const payload: Record<string, any> = {
+      const payload: TablesInsert<'leads'> = {
         client_name: lead.clientName,
         email: lead.clientEmail,
         company_name: lead.clientCompany || '',
         scope_description: lead.brief,
-        target_group_id: lead.suggestedGroupId,
+        target_group_id: lead.suggestedGroupId || lead.groupId || 'tech',
         budget_range: lead.budgetRange || String(lead.budgetEstimate || 0),
         timeline: lead.timeline || 'Flexible',
         referral_source: 'Website Client Portal',
@@ -536,7 +650,7 @@ export const dbService = {
     if (previewReadOnlyMode) return { success: true };
     if (!isSupabaseConfigured || !supabase) return { success: true };
     try {
-      const payload: Record<string, any> = {};
+      const payload: TablesUpdate<'leads'> = {};
       if (updates.status) payload.status = updates.status;
       if (updates.clientName) payload.client_name = updates.clientName;
       if (updates.clientEmail) payload.email = updates.clientEmail;
@@ -556,9 +670,9 @@ export const dbService = {
         return { success: false, error: 'Lead not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to update lead in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -576,9 +690,9 @@ export const dbService = {
         return { success: false, error: 'Lead not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to delete lead in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -615,7 +729,7 @@ export const dbService = {
           start_date: project.createdAt ? project.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
           target_delivery_date: project.completedAt ? project.completedAt.split('T')[0] : new Date().toISOString().split('T')[0],
           completed_date: project.completedAt ? project.completedAt.split('T')[0] : null,
-          deliverables: project.deliverables || [],
+          deliverables: toJson(project.deliverables || []),
           updated_at: new Date().toISOString()
         })
         .select(PROJECT_COLUMNS)
@@ -625,9 +739,9 @@ export const dbService = {
         return { success: false, error: error?.message || 'Project could not be created (not permitted).' };
       }
       return { success: true, project: mapProjectFromDb(data) };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert project in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -654,7 +768,7 @@ export const dbService = {
           start_date: project.createdAt ? project.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
           target_delivery_date: project.completedAt ? project.completedAt.split('T')[0] : new Date().toISOString().split('T')[0],
           completed_date: project.completedAt ? project.completedAt.split('T')[0] : null,
-          deliverables: project.deliverables || [],
+          deliverables: toJson(project.deliverables || []),
           updated_at: new Date().toISOString()
         })
         .eq('id', project.id)
@@ -667,9 +781,9 @@ export const dbService = {
         return { success: false, error: 'Project could not be saved (not permitted).' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to update project in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -687,9 +801,9 @@ export const dbService = {
         return { success: false, error: 'Project not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to delete project in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -706,17 +820,16 @@ export const dbService = {
       };
     }
     try {
-      const payload = assignmentToDbPayload(assignment as Assignment, true);
-      delete payload.id;
+      const payload = assignmentToInsertRow(assignment);
       const { data, error } = await supabase.from('assignments').insert(payload).select(ASSIGNMENT_COLUMNS).single();
       if (error || !data) {
         console.error('Failed to insert assignment in Supabase:', error?.message);
         return { success: false, error: error?.message || 'Failed to create assignment.' };
       }
       return { success: true, assignment: mapAssignmentFromDb(data) };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert assignment in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -724,9 +837,7 @@ export const dbService = {
     if (previewReadOnlyMode) return;
     if (!isSupabaseConfigured || !supabase) return;
     try {
-      const payload = assignmentToDbPayload(assignment, Boolean(options?.isAdmin));
-      delete payload.id;
-      delete payload.created_at;
+      const payload = assignmentToUpdateRow(assignment, Boolean(options?.isAdmin));
       const { error } = await supabase.from('assignments').update(payload).eq('id', assignment.id);
       if (error) console.error('Failed to update assignment in Supabase:', error.message);
     } catch (err) {
@@ -769,7 +880,7 @@ export const dbService = {
         notes: cert.notes
       };
 
-      const payload: Record<string, any> = {
+      const payload: TablesInsert<'certificates'> = {
         template_id: cert.templateId,
         member_id: cert.memberId,
         member_name: cert.memberName,
@@ -781,12 +892,12 @@ export const dbService = {
         end_date: cert.endDate,
         issued_date: cert.issuedDate || new Date().toISOString().split('T')[0],
         status: cert.status,
-        client_name: cert.clientName,
+        client_name: cert.clientName || 'DigiHust',
         project_details: cert.projectDetails,
-        issued_by: cert.issuedBy,
+        issued_by: cert.issuedBy || 'DigiHust Management',
         duration_text: cert.durationText,
         stipend_terms: cert.stipendTerms,
-        evaluation_criteria: cert.evaluationCriteria || [],
+        evaluation_criteria: toJson(cert.evaluationCriteria || []),
         intro_paragraph: cert.introParagraph,
         closing_paragraph: cert.closingParagraph,
         signatory_name: cert.signatoryName || CERTIFICATE_DEFAULTS.signatoryName,
@@ -795,7 +906,7 @@ export const dbService = {
         contact_email: cert.contactEmail || CERTIFICATE_DEFAULTS.contactEmail,
         contact_phone: cert.contactPhone || CERTIFICATE_DEFAULTS.contactPhone,
         contact_address: cert.contactAddress || CERTIFICATE_DEFAULTS.contactAddress,
-        pdf_config: mergedPdfConfig,
+        pdf_config: toJson(mergedPdfConfig),
         created_at: cert.issuedDate ? new Date(cert.issuedDate).toISOString() : new Date().toISOString()
       };
       if (cert.qrCodeUrl) payload.qr_code_url = cert.qrCodeUrl;
@@ -806,9 +917,9 @@ export const dbService = {
         return { success: false, error: error?.message || 'Failed to issue certificate.' };
       }
       return { success: true, certificate: mapCertFromDb(data) };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert certificate in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -839,13 +950,13 @@ export const dbService = {
           end_date: cert.endDate,
           issued_date: cert.issuedDate || new Date().toISOString().split('T')[0],
           status: cert.status,
-          client_name: cert.clientName,
+          client_name: cert.clientName || 'DigiHust',
           project_details: cert.projectDetails,
-          issued_by: cert.issuedBy,
+          issued_by: cert.issuedBy || 'DigiHust Management',
           qr_code_url: cert.qrCodeUrl || `/verify/${cert.id}`,
           duration_text: cert.durationText,
           stipend_terms: cert.stipendTerms,
-          evaluation_criteria: cert.evaluationCriteria || [],
+          evaluation_criteria: toJson(cert.evaluationCriteria || []),
           intro_paragraph: cert.introParagraph,
           closing_paragraph: cert.closingParagraph,
           signatory_name: cert.signatoryName || CERTIFICATE_DEFAULTS.signatoryName,
@@ -854,7 +965,7 @@ export const dbService = {
           contact_email: cert.contactEmail || CERTIFICATE_DEFAULTS.contactEmail,
           contact_phone: cert.contactPhone || CERTIFICATE_DEFAULTS.contactPhone,
           contact_address: cert.contactAddress || CERTIFICATE_DEFAULTS.contactAddress,
-          pdf_config: mergedPdfConfig,
+          pdf_config: toJson(mergedPdfConfig),
         })
         .eq('id', cert.id)
         .select('id');
@@ -866,9 +977,9 @@ export const dbService = {
         return { success: false, error: 'Certificate not found or not permitted.' };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to update certificate in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -919,9 +1030,9 @@ export const dbService = {
         return { success: false, error: error?.message || 'Failed to publish announcement.' };
       }
       return { success: true, announcement: mapAnnouncementFromDb(data) };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert announcement in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -945,7 +1056,7 @@ export const dbService = {
       // supabase-js does not throw on RLS/permission errors; it returns { error }.
       const { error } = await supabase.from('site_content').upsert({
         id: 'primary_cms',
-        data: content,
+        data: toJson(content) as NonNullable<Json>,
         updated_at: new Date().toISOString()
       });
       if (error) {
@@ -953,9 +1064,9 @@ export const dbService = {
         return { success: false, error: error.message };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to save CMS site content in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -987,9 +1098,9 @@ export const dbService = {
         return { success: false, error: error?.message || 'Failed to record audit log.' };
       }
       return { success: true, log: mapAuditLogFromDb(data) };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert audit log in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -1015,9 +1126,9 @@ export const dbService = {
         return { success: false, error: error?.message || 'Failed to record payouts.' };
       }
       return { success: true, payouts: data.map(mapPayoutFromDb) };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert payouts in Supabase:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: getErrorMessage(err, 'Network error') };
     }
   },
 
@@ -1057,9 +1168,9 @@ export const dbService = {
         return { success: false, error: error.message };
       }
       return { success: true };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to insert applicant in Supabase:', err);
-      return { success: false, error: err?.message || 'Failed to submit application.' };
+      return { success: false, error: getErrorMessage(err, 'Failed to submit application.') };
     }
   },
 
@@ -1194,9 +1305,9 @@ export const dbService = {
       }
       const { data } = supabase.storage.from(bucketName).getPublicUrl(cleanName);
       return { url: `${data.publicUrl}?t=${Date.now()}` };
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Asset upload failed:', err);
-      return { url: null, error: err?.message || 'Asset upload failed.' };
+      return { url: null, error: getErrorMessage(err, 'Asset upload failed.') };
     }
   },
 
@@ -1208,45 +1319,91 @@ export const dbService = {
 
 // ── Helpers to map database column names to frontend camelCase types ──
 
-function assignmentToDbPayload(assignment: Assignment, includeProtectedFields: boolean): Record<string, any> {
-  const payload: Record<string, any> = {
+interface AssignmentSubmissionNotes {
+  sanitizedBrief?: SanitizedBrief;
+  subTasks?: SubTask[];
+  milestones?: Milestone[];
+  assignedLeaderId?: string;
+  assignedLeaderName?: string;
+  assignedMemberIds?: string[];
+  squad?: GroupId;
+  projectId?: string;
+  clientName?: string;
+  clientEmail?: string;
+  clientCompany?: string;
+  totalBudget?: number;
+  createdBy?: string;
+}
+
+interface CertPdfConfigWithCloud extends PdfTemplateConfig {
+  driveUrl?: string;
+  isLocked?: boolean;
+  isHidden?: boolean;
+  releasedAt?: string;
+  notes?: string;
+}
+
+function serializeSubmissionNotes(assignment: Omit<Assignment, 'id'>, includeProtectedFields: boolean): string {
+  const notes: AssignmentSubmissionNotes = {
+    sanitizedBrief: assignment.sanitizedBrief,
+    subTasks: assignment.subTasks || [],
+    milestones: assignment.milestones || [],
+    assignedLeaderId: assignment.assignedLeaderId,
+    assignedLeaderName: assignment.assignedLeaderName,
+    assignedMemberIds: assignment.assignedMemberIds || [],
+    squad: assignment.squad,
+    ...(includeProtectedFields
+      ? {
+          clientName: assignment.clientName,
+          clientEmail: assignment.clientEmail,
+          clientCompany: assignment.clientCompany,
+          totalBudget: assignment.totalBudget,
+        }
+      : {}),
+    createdBy: assignment.createdBy,
+  };
+  return JSON.stringify(notes);
+}
+
+function assignmentToInsertRow(assignment: Omit<Assignment, 'id'>): TablesInsert<'assignments'> {
+  return {
+    project_id: assignment.projectId || newFallbackUuid(),
+    title: assignment.sanitizedBrief?.title || 'Assignment Sprint',
+    description: assignment.sanitizedBrief?.scope || '',
+    assigned_to_user_id: assignment.assignedLeaderId || assignment.assignedMemberIds?.[0] || FALLBACK_OWNER_USER_ID,
+    status: assignment.status,
+    deadline: assignment.sanitizedBrief?.deadline || new Date().toISOString().split('T')[0],
+    payout_amount: assignment.totalBudget || 0,
+    currency: 'USD',
+    deliverables: toJson(assignment.deliverables || []),
+    submission_notes: serializeSubmissionNotes(assignment, true),
+    submitted_at: assignment.createdAt || new Date().toISOString(),
+    comments: toJson(assignment.comments || []),
+    created_at: assignment.createdAt || new Date().toISOString(),
+  };
+}
+
+function assignmentToUpdateRow(assignment: Assignment, includeProtectedFields: boolean): TablesUpdate<'assignments'> {
+  const payload: TablesUpdate<'assignments'> = {
     title: assignment.sanitizedBrief?.title || 'Assignment Sprint',
     description: assignment.sanitizedBrief?.scope || '',
     status: assignment.status,
     deadline: assignment.sanitizedBrief?.deadline || new Date().toISOString().split('T')[0],
-    deliverables: assignment.deliverables || [],
-    submission_notes: JSON.stringify({
-      sanitizedBrief: assignment.sanitizedBrief,
-      subTasks: assignment.subTasks || [],
-      milestones: assignment.milestones || [],
-      assignedLeaderId: assignment.assignedLeaderId,
-      assignedLeaderName: assignment.assignedLeaderName,
-      assignedMemberIds: assignment.assignedMemberIds || [],
-      squad: assignment.squad,
-      ...(includeProtectedFields
-        ? {
-            clientName: assignment.clientName,
-            clientEmail: assignment.clientEmail,
-            clientCompany: assignment.clientCompany,
-            totalBudget: assignment.totalBudget,
-          }
-        : {}),
-      createdBy: assignment.createdBy
-    }),
+    deliverables: toJson(assignment.deliverables || []),
+    submission_notes: serializeSubmissionNotes(assignment, includeProtectedFields),
     submitted_at: assignment.createdAt || new Date().toISOString(),
-    comments: assignment.comments || [],
+    comments: toJson(assignment.comments || []),
   };
   if (includeProtectedFields) {
     payload.project_id = assignment.projectId || newFallbackUuid();
     payload.assigned_to_user_id = assignment.assignedLeaderId || assignment.assignedMemberIds?.[0] || FALLBACK_OWNER_USER_ID;
     payload.payout_amount = assignment.totalBudget || 0;
     payload.currency = 'USD';
-    payload.created_at = assignment.createdAt || new Date().toISOString();
   }
   return payload;
 }
 
-export function mapPublicTeamMemberFromDb(row: any): User {
+export function mapPublicTeamMemberFromDb(row: PublicTeamRow): User {
   const roleTier = (row.role_tier as UserRoleTier) || 'member';
   return {
     id: row.id,
@@ -1254,11 +1411,11 @@ export function mapPublicTeamMemberFromDb(row: any): User {
     email: '',
     role: (row.role as UserRole) || 'freelancer',
     roleTier,
-    groupId: row.group_id as GroupId,
+    groupId: (row.group_id as GroupId) || undefined,
     title: row.title || 'Specialist',
     avatarUrl: row.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(row.name || 'User')}&background=1F7A8C&color=fff`,
-    specialties: Array.isArray(row.specialties) ? row.specialties : [],
-    status: row.status || 'active',
+    specialties: asStringArray(row.specialties),
+    status: (row.status as User['status']) || 'active',
     bio: row.bio || '',
     shortInfo: row.short_info || '',
     portfolioUrl: row.portfolio_url || '',
@@ -1269,21 +1426,21 @@ export function mapPublicTeamMemberFromDb(row: any): User {
   };
 }
 
-export function mapUserFromDb(row: any): User {
-  const rawPerms = Array.isArray(row.custom_permissions) ? row.custom_permissions : [];
+export function mapUserFromDb(row: SafeUserRow): User {
+  const rawPerms = asStringArray(row.custom_permissions);
   const isCeoMaster = rawPerms.includes('ceo_master');
-  const delegatedPermissions = rawPerms.filter((p: string) => p !== 'ceo_master');
+  const delegatedPermissions = rawPerms.filter((p) => p !== 'ceo_master');
   return {
     id: row.id,
     name: row.name,
     email: row.email,
     role: (row.role as UserRole) || 'freelancer',
     roleTier: (row.role_tier as UserRoleTier) || 'member',
-    groupId: row.group_id as GroupId,
+    groupId: (row.group_id as GroupId) || undefined,
     title: row.title || 'Specialist',
     avatarUrl: row.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(row.name || 'User')}&background=1F7A8C&color=fff`,
-    specialties: Array.isArray(row.specialties) ? row.specialties : [],
-    status: row.status || 'active',
+    specialties: asStringArray(row.specialties),
+    status: (row.status as User['status']) || 'active',
     joinYear: row.join_year || 2026,
     bio: row.bio || '',
     shortInfo: row.short_info || '',
@@ -1299,7 +1456,7 @@ export function mapUserFromDb(row: any): User {
   };
 }
 
-export function mapLeadFromDb(row: any): Lead {
+export function mapLeadFromDb(row: LeadRow): Lead {
   const phoneMatch = row.scope_description?.match(/Client Phone \/ WhatsApp:\s*([^\n\r]+)/i) ||
                      row.scope_description?.match(/Phone:\s*([^\n\r]+)/i);
   const clientPhone = phoneMatch ? phoneMatch[1].trim() : undefined;
@@ -1322,13 +1479,13 @@ export function mapLeadFromDb(row: any): Lead {
   };
 }
 
-export function mapProjectFromDb(row: any): Project {
+export function mapProjectFromDb(row: ProjectRow): Project {
   const totalValue = Number(row.total_budget || 0);
   const externalFee = Number(row.client_deposit || 0);
   // CODE-002: public.projects omits client_email, client_company, assigned_leader_*, brief, assignments, comments.
   return {
     id: row.id,
-    leadId: row.lead_id,
+    leadId: row.lead_id || undefined,
     title: row.title || 'Client Project',
     clientName: row.client_name || 'Client',
     clientEmail: '',
@@ -1342,23 +1499,26 @@ export function mapProjectFromDb(row: any): Project {
     netRevenue: totalValue - externalFee,
     isLeadGenIndependent: row.split_type === 'independent_lead',
     leadGenUserPct: 15,
-    splitManagementPct: Number(row.custom_management_share || 20),
-    splitLeaderPct: Number(row.custom_group_leader_share || 20),
-    splitFreelancerPct: Number(row.custom_freelancer_share || 60),
+    splitManagementPct: Number(row.custom_management_share ?? 20),
+    splitLeaderPct: Number(row.custom_group_leader_share ?? 20),
+    splitFreelancerPct: Number(row.custom_freelancer_share ?? 60),
     assignments: [],
     status: (row.stage as PipelineStage) || 'assigned',
-    deliverables: Array.isArray(row.deliverables) ? row.deliverables : [],
+    deliverables: asTypedArray<Deliverable>(row.deliverables),
     comments: [],
     createdAt: row.created_at || new Date().toISOString(),
     completedAt: row.completed_date || undefined
   };
 }
 
-export function mapAssignmentFromDb(row: any): Assignment {
-  let parsedDetails: any = {};
+export function mapAssignmentFromDb(row: AssignmentRow): Assignment {
+  let parsedDetails: AssignmentSubmissionNotes = {};
   if (row.submission_notes && typeof row.submission_notes === 'string') {
     try {
-      parsedDetails = JSON.parse(row.submission_notes);
+      const parsed = JSON.parse(row.submission_notes) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        parsedDetails = parsed as AssignmentSubmissionNotes;
+      }
     } catch {
       parsedDetails = {};
     }
@@ -1384,18 +1544,21 @@ export function mapAssignmentFromDb(row: any): Assignment {
     },
     subTasks: Array.isArray(parsedDetails.subTasks) ? parsedDetails.subTasks : [],
     milestones: Array.isArray(parsedDetails.milestones) ? parsedDetails.milestones : [],
-    deliverables: Array.isArray(row.deliverables) ? row.deliverables : [],
-    comments: Array.isArray(row.comments) ? row.comments : [],
+    deliverables: asTypedArray<Deliverable>(row.deliverables),
+    comments: asTypedArray<Comment>(row.comments),
     createdBy: parsedDetails.createdBy || 'Management',
     createdAt: row.created_at || new Date().toISOString()
   };
 }
 
-export function mapCertFromDb(row: any): Certificate {
-  const pdfConf = (row.pdf_config && typeof row.pdf_config === 'object') ? row.pdf_config : {};
+export function mapCertFromDb(row: CertificateRow | VerifyCertRow): Certificate {
+  const pdfConf: Partial<CertPdfConfigWithCloud> =
+    row.pdf_config && typeof row.pdf_config === 'object' && !Array.isArray(row.pdf_config)
+      ? (row.pdf_config as unknown as Partial<CertPdfConfigWithCloud>)
+      : {};
   return {
     id: row.id,
-    templateId: row.template_id,
+    templateId: row.template_id || undefined,
     memberId: row.member_id,
     memberName: row.member_name,
     memberDghId: row.member_dgh_id,
@@ -1403,25 +1566,28 @@ export function mapCertFromDb(row: any): Certificate {
     documentTitle: row.document_title || 'Official Certificate',
     roleTitle: row.role_title,
     startDate: row.start_date,
-    endDate: row.end_date,
+    endDate: row.end_date || undefined,
     issuedDate: row.issued_date,
-    status: row.status,
+    status: (row.status as Certificate['status']) || 'valid',
     clientName: row.client_name,
-    projectDetails: row.project_details,
+    projectDetails: row.project_details || undefined,
     issuedBy: row.issued_by,
     qrCodeUrl: row.qr_code_url || `/verify/${row.id}`,
-    durationText: row.duration_text,
-    stipendTerms: row.stipend_terms,
-    evaluationCriteria: Array.isArray(row.evaluation_criteria) ? row.evaluation_criteria : [],
-    introParagraph: row.intro_paragraph,
-    closingParagraph: row.closing_paragraph,
+    durationText: row.duration_text || undefined,
+    stipendTerms: row.stipend_terms || undefined,
+    evaluationCriteria: asStringArray(row.evaluation_criteria),
+    introParagraph: row.intro_paragraph || undefined,
+    closingParagraph: row.closing_paragraph || undefined,
     signatoryName: row.signatory_name || CERTIFICATE_DEFAULTS.signatoryName,
     signatoryTitle: row.signatory_title || CERTIFICATE_DEFAULTS.signatoryTitle,
     watermarkText: row.watermark_text || CERTIFICATE_DEFAULTS.watermarkText,
-    contactEmail: row.contact_email,
-    contactPhone: row.contact_phone,
-    contactAddress: row.contact_address,
-    pdfConfig: row.pdf_config,
+    contactEmail: row.contact_email || undefined,
+    contactPhone: row.contact_phone || undefined,
+    contactAddress: row.contact_address || undefined,
+    pdfConfig:
+      row.pdf_config && typeof row.pdf_config === 'object' && !Array.isArray(row.pdf_config)
+        ? (row.pdf_config as unknown as PdfTemplateConfig)
+        : undefined,
     // Custom cloud properties stored in pdf_config
     driveUrl: pdfConf.driveUrl || undefined,
     isLocked: pdfConf.isLocked !== undefined ? Boolean(pdfConf.isLocked) : true,
@@ -1431,36 +1597,36 @@ export function mapCertFromDb(row: any): Certificate {
   };
 }
 
-export function mapAnnouncementFromDb(row: any): Announcement {
+export function mapAnnouncementFromDb(row: AnnouncementRow): Announcement {
   return {
     id: row.id,
     title: row.title,
     content: row.content || '',
     body: row.content || '',
-    scope: row.scope || 'global',
-    groupId: row.group_id,
+    scope: (row.scope as Announcement['scope']) || 'global',
+    groupId: (row.group_id as GroupId) || undefined,
     postedBy: row.author_id || FALLBACK_OWNER_USER_ID,
     postedByName: row.author_name || FALLBACK_AUTHOR_NAME,
     postedByRole: (row.author_role || FALLBACK_AUTHOR_ROLE) as UserRoleTier,
     postedAt: row.created_at || new Date().toISOString(),
-    expiresAt: row.expires_at
+    expiresAt: row.expires_at || undefined
   };
 }
 
-export function mapAuditLogFromDb(row: any): SecurityAuditLog {
+export function mapAuditLogFromDb(row: AuditLogRow): SecurityAuditLog {
   return {
     id: row.id,
     timestamp: row.timestamp || new Date().toISOString(),
-    actorId: row.actor_id || row.actorId || '',
-    actorName: row.actor_name || row.actorName || '',
-    actorRole: (row.actor_role || row.actorRole || 'member') as UserRoleTier,
-    action: row.action,
-    targetId: row.target_id ?? row.targetId ?? undefined,
+    actorId: row.actor_id || '',
+    actorName: row.actor_name || '',
+    actorRole: (row.actor_role || 'member') as UserRoleTier,
+    action: row.action as SecurityAuditLog['action'],
+    targetId: row.target_id ?? undefined,
     details: row.details || '',
   };
 }
 
-export function mapPayoutFromDb(row: any): Payout {
+export function mapPayoutFromDb(row: PayoutRow): Payout {
   return {
     id: row.id,
     projectId: row.project_id || '',
@@ -1476,7 +1642,7 @@ export function mapPayoutFromDb(row: any): Payout {
   };
 }
 
-export function mapApplicantFromDb(row: any): Applicant {
+export function mapApplicantFromDb(row: ApplicantRow): Applicant {
   return {
     id: row.id,
     name: row.name || '',
@@ -1495,7 +1661,7 @@ export function mapApplicantFromDb(row: any): Applicant {
   };
 }
 
-export function mapSettingsFromDb(row: any): GlobalAdminSettings {
+export function mapSettingsFromDb(row: SettingsRow): GlobalAdminSettings {
   return {
     defaultManagementSplitPct: Number(row.default_management_split_pct ?? 20),
     defaultLeaderSplitPct: Number(row.default_leader_split_pct ?? 20),

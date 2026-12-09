@@ -39,8 +39,8 @@ export type RealtimeTable =
 
 export interface RealtimeRowPayload {
   eventType: 'INSERT' | 'UPDATE' | 'DELETE' | string;
-  new?: Record<string, any> | null;
-  old?: Record<string, any> | null;
+  new?: Record<string, unknown> | null;
+  old?: Record<string, unknown> | null;
 }
 
 export interface ResourcePaginationState {
@@ -92,16 +92,16 @@ export function getPublicRouteResources(pathname: string): DataResource[] {
   return [];
 }
 
-export function applyRealtimeRowChange<T extends { id: string }>(
+export function applyRealtimeRowChange<T extends { id: string }, R = Record<string, unknown>>(
   current: T[],
   payload: RealtimeRowPayload,
-  mapRow: (row: any) => T
+  mapRow: (row: R) => T
 ): T[] {
   const eventType = String(payload?.eventType || '').toUpperCase();
   if (eventType === 'INSERT' || eventType === 'UPDATE') {
     const raw = payload?.new;
     if (!raw || !raw.id) return current;
-    const mapped = mapRow(raw);
+    const mapped = mapRow(raw as R);
     const idx = current.findIndex((item) => item.id === mapped.id);
     if (idx >= 0) {
       const next = current.slice();
@@ -111,7 +111,7 @@ export function applyRealtimeRowChange<T extends { id: string }>(
     return [mapped, ...current];
   }
   if (eventType === 'DELETE') {
-    const id = payload?.old?.id;
+    const id = typeof payload?.old?.id === 'string' ? payload.old.id : '';
     if (!id) return current;
     return current.filter((item) => item.id !== id);
   }
